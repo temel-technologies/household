@@ -104,6 +104,18 @@ export default function FinancesOverview() {
       {error ? <Banner tone="error" title="Couldn't load finances" body={error} /> : null}
       <ToSortBanner />
 
+      {accounts.length ? (
+        <Section
+          title="Spending by category"
+          accent={p.skip}
+          subtitle={breakdown.length ? `${formatMoney(sums.spending)} this month · tap a category for its transactions` : undefined}>
+          <CategoryBars rows={breakdown} selected={category} onSelect={setCategory} />
+          {category ? (
+            <TxnList txns={txns.filter((t) => t.category === category && t.kind !== 'transfer' && t.kind !== 'income')} showAccount />
+          ) : null}
+        </Section>
+      ) : null}
+
       <Section
         title="Envelopes"
         accent={p.accent}
@@ -143,18 +155,6 @@ export default function FinancesOverview() {
           </>
         )}
       </Section>
-
-      {accounts.length ? (
-        <Section
-          title="Spending by category"
-          accent={p.skip}
-          subtitle={breakdown.length ? `${formatMoney(sums.spending)} this month · tap a category for its transactions` : undefined}>
-          <CategoryBars rows={breakdown} selected={category} onSelect={setCategory} />
-          {category ? (
-            <TxnList txns={txns.filter((t) => t.category === category && t.kind !== 'transfer' && t.kind !== 'income')} showAccount />
-          ) : null}
-        </Section>
-      ) : null}
     </Screen>
   );
 }

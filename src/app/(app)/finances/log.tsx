@@ -1,18 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Banner, Button, Card, ChipGroup, Field, Icon, Loading, PageHeader, Screen, Segmented, Text } from '@/components/ui';
+import { SplitPanel } from '@/components/finance/split-panel';
+import { Banner, Button, Card, ChipGroup, Field, Icon, Loading, PageHeader, Screen, Text } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
 import { categorize } from '@/lib/finance/categories';
 import { budgetStatus, categoryEnvelopes, envelopeSpending, resolveEnvelope, SplitPart } from '@/lib/finance/envelopes';
 import { parseAmount } from '@/lib/finance/pending';
-import { centsFromPercents, evenPercents, evenSplit } from '@/lib/finance/split';
 import { backTo } from '@/lib/navigation';
 import { useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
-import { fonts, radius, space, usePalette } from '@/theme';
+import { radius, space, usePalette } from '@/theme';
 
 type Done = { id: string; cents: number; lines: { name: string; cents: number; left: number | null }[]; later: boolean };
 
@@ -263,126 +263,12 @@ export default function LogPurchase() {
           </View>
         </>
       ) : (
-        <SplitPanel totalCents={cents ?? 0} busy={busy} onCancel={() => setMode('pick')} onSave={(split) => save({ split })} preselect={suggestion} />
+        <SplitPanel totalCents={cents ?? 0} busy={busy} onCancel={() => setMode('pick')} onSave={(split) => save({ split })} preselect={ordered.slice(0, 3).map((e) => e.id)} />
       )}
 
       {error ? <Banner tone="error" title="Couldn't save" body={error} /> : null}
       {!fromShortcut && !sorting ? <Button small kind="ghost" title="Set up Apple Pay logging" onPress={() => router.push('/finances/apple-pay')} /> : null}
     </Screen>
-  );
-}
-
-/** Pick envelopes and share the purchase between them by dollars or percent. */
-function SplitPanel({
-  totalCents,
-  busy,
-  preselect,
-  onCancel,
-  onSave,
-}: {
-  totalCents: number;
-  busy: boolean;
-  preselect: string | null;
-  onCancel: () => void;
-  onSave: (split: SplitPart[]) => void;
-}) {
-  const p = usePalette();
-  const { envelopes } = useFinance();
-  const [by, setBy] = useState<'amount' | 'percent'>('amount');
-  const [chosen, setChosen] = useState<string[]>(preselect ? [preselect] : []);
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    preselect ? { [preselect]: (totalCents / 100).toFixed(2) } : {},
-  );
-
-  const evenValues = (ids: string[], mode: 'amount' | 'percent') => {
-    const shares = mode === 'amount' ? evenSplit(totalCents, ids.length).map((c) => (c / 100).toFixed(2)) : evenPercents(ids.length).map(String);
-    return Object.fromEntries(ids.map((id, i) => [id, shares[i]]));
-  };
-  // choosing envelopes resets to an even split between them
-  const choose = (id: string) => {
-    const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
-    setChosen(next);
-    setValues(evenValues(next, by));
-  };
-
-  const nums = chosen.map((id) => Number((values[id] ?? '').replace(/[^\d.]/g, '')) || 0);
-  const parts: SplitPart[] =
-    by === 'amount'
-      ? chosen.map((id, i) => ({ envelopeId: id, cents: Math.round(nums[i] * 100) }))
-      : centsFromPercents(totalCents, nums).map((c, i) => ({ envelopeId: chosen[i], cents: c }));
-  const remaining =
-    by === 'amount' ? totalCents - parts.reduce((s, x) => s + x.cents, 0) : Math.round((100 - nums.reduce((s, x) => s + x, 0)) * 100) / 100;
-  const valid = chosen.length >= 2 && remaining === 0 && parts.every((x) => x.cents > 0);
-
-  return (
-    <Card>
-      <View style={styles.row}>
-        <Text variant="label" style={styles.flex}>
-          Split {formatMoney(totalCents)}
-        </Text>
-        <View style={{ width: 140 }}>
-          <Segmented
-            value={by}
-            onChange={(m) => {
-              setBy(m);
-              setValues(evenValues(chosen, m));
-            }}
-            options={[
-              { value: 'amount', label: '$' },
-              { value: 'percent', label: '%' },
-            ]}
-          />
-        </View>
-      </View>
-      {envelopes.map((e) => {
-        const on = chosen.includes(e.id);
-        return (
-          <View key={e.id} style={[styles.splitRow, { borderColor: on ? p.accent : p.border, backgroundColor: on ? p.accentSoft : p.surface }]}>
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={`Split into ${e.name}`}
-              onPress={() => choose(e.id)}
-              style={styles.splitName}>
-              <View style={[styles.box, { borderColor: on ? p.accent : p.textFaint }, on && { backgroundColor: p.accent }]}>
-                {on ? <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={12} color={p.onAccent} /> : null}
-              </View>
-              <Text variant="label">{e.name}</Text>
-            </Pressable>
-            {on ? (
-              <View style={[styles.valueBox, { borderColor: p.border, backgroundColor: p.bg }]}>
-                {by === 'amount' ? <Text color={p.textMuted}>$</Text> : null}
-                <TextInput
-                  accessibilityLabel={`${e.name} share`}
-                  value={values[e.id] ?? ''}
-                  onChangeText={(v) => setValues({ ...values, [e.id]: v })}
-                  keyboardType="decimal-pad"
-                  style={[styles.valueInput, { color: p.text }]}
-                />
-                {by === 'percent' ? <Text color={p.textMuted}>%</Text> : null}
-              </View>
-            ) : null}
-          </View>
-        );
-      })}
-      <Text variant="label" color={remaining === 0 && chosen.length >= 2 ? p.done : p.warn}>
-        {chosen.length < 2
-          ? 'Pick at least two envelopes'
-          : remaining === 0
-            ? 'All assigned'
-            : by === 'amount'
-              ? remaining > 0
-                ? `${formatMoney(remaining)} left to assign`
-                : `${formatMoney(-remaining)} too much`
-              : remaining > 0
-                ? `${remaining}% left to assign`
-                : `${-remaining}% too much`}
-      </Text>
-      <View style={styles.row}>
-        <Button kind="ghost" title="Back" onPress={onCancel} />
-        <Button title="Save split" style={styles.flex} disabled={!valid} loading={busy} onPress={() => onSave(parts)} />
-      </View>
-    </Card>
   );
 }
 
@@ -403,11 +289,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tileName: { fontSize: 20 },
-  splitRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1 },
-  splitName: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  valueBox: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: space.sm, width: 110 },
-  valueInput: { flex: 1, paddingVertical: 8, fontSize: 16, fontFamily: fonts.body, minWidth: 0 },
   doneHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   doneLine: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   doneActions: { flexDirection: 'row', gap: space.md },

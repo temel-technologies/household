@@ -9,6 +9,8 @@ import { categoryEnvelopes, resolveEnvelope } from '@/lib/finance/envelopes';
 import { CATEGORIES, categoryColor, merchantKey } from '@/lib/finance/categories';
 import { FinanceAccount, Transaction, useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
+import { EnvelopePicker } from '@/components/finance/envelope-picker';
+import { SplitPanel } from '@/components/finance/split-panel';
 import { radius, space, usePalette } from '@/theme';
 
 export const ACCOUNT_KIND_LABEL: Record<FinanceAccount['kind'], string> = {
@@ -193,19 +195,20 @@ export function BacksEnvelopes({ account }: { account: FinanceAccount }) {
   );
 }
 
-/** One transaction; tap to change its category (optionally for every purchase from that merchant). */
 /**
- * `envelopeOnly`: tapping opens just an envelope picker that moves the transaction straight away
- * (used on an envelope's page, where that's the thing you want to change).
+ * One transaction. Tap it to sort it: spending opens on the envelope picker (tap an envelope, or
+ * split it between several) and the envelope sets the category; the category itself is tucked
+ * behind "Change". Transfers and income open on their category.
  */
-export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn: Transaction; showAccount?: boolean; envelopeOnly?: boolean }) {
+export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAccount?: boolean; envelopeOnly?: boolean }) {
   const p = usePalette();
-  const { accountById, canEdit, setCategory, transactions, envelopes, envelopeCtx, envelopeById, setTxnEnvelope, splitsFor, deleteTransaction } = useFinance();
+  const { accountById, canEdit, setCategory, transactions, envelopeCtx, envelopeById, setTxnEnvelope, splitTxn, splitsFor, deleteTransaction } = useFinance();
   const [open, setOpen] = useState(false);
   const [category, setCat] = useState(txn.category);
   const [always, setAlways] = useState(false);
-  const [envelope, setEnvelope] = useState<string>(txn.envelope_id ?? '');
-  const [alwaysEnvelope, setAlwaysEnvelope] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [editCategory, setEditCategory] = useState(false);
+  const [splitting, setSplitting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -215,11 +218,12 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
   const spending = isSpending(txn);
   const current = spending ? resolveEnvelope(txn, envelopeCtx) : null;
   const inEnvelope = envelopeById(current?.envelopeId);
-  const byRulesId = spending ? resolveEnvelope({ ...txn, category, envelope_id: null }, envelopeCtx).envelopeId : null;
-  const byRules = envelopeById(byRulesId);
+  const ruleId = spending ? resolveEnvelope({ ...txn, envelope_id: null }, envelopeCtx).envelopeId : null;
+  const suggested = spending ? categoryEnvelopes(txn.category, envelopeCtx) : [];
   const editable = account ? canEdit(account) : false;
   const pair = txn.transfer_pair_id ? transactions.find((t) => t.id === txn.transfer_pair_id) : undefined;
   const pairAccount = accountById(pair?.account_id);
+  const categoryOpen = editCategory || !spending;
 
   // Pieces of the line under the description; account names are links to that account.
   const detail: (string | { account: FinanceAccount; prefix?: string })[] = [];
@@ -240,12 +244,38 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
           : 'no envelope',
     );
 
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await work();
+      setOpen(false);
+      setSplitting(false);
+      setEditCategory(false);
+    } catch (e) {
+      setActionError(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const status = split
+    ? 'Split between envelopes. Tap one envelope to put all of it there.'
+    : inEnvelope
+      ? current?.source === 'override'
+        ? `In ${inEnvelope.name}, picked by hand.`
+        : `In ${inEnvelope.name} automatically (from its ${current?.source === 'merchant' ? 'merchant' : current?.source === 'account' ? 'account' : 'category'}).`
+      : suggested.length > 1
+        ? `${txn.category} goes in ${suggested.map((id) => envelopeById(id)?.name ?? '?').join(' or ')} — pick one.`
+        : 'Not in an envelope yet — pick one.';
+
   return (
     <View style={[styles.txn, { borderBottomColor: p.border }]}>
       <Pressable
         onPress={() => {
           setOpen((o) => !o);
           setConfirmDelete(false);
+          setSplitting(false);
         }}
         style={styles.txnMain}>
         <View style={styles.flex}>
@@ -283,93 +313,88 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
         </Text>
       </Pressable>
       {open ? (
-        <View style={styles.editor}>
-          {editable && envelopeOnly && spending ? (
-            <View style={styles.fundBox}>
-              <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
-                Move to envelope
-              </Text>
-              <ChipGroup
-                value={split ? '__split' : (current?.envelopeId ?? '')}
-                onChange={async (id) => {
-                  if (busy || id === '__split') return;
-                  setBusy(true);
-                  try {
-                    // picking the one the rules give clears the override
-                    await setTxnEnvelope(txn, id === byRulesId && !alwaysEnvelope ? null : id || null, alwaysEnvelope);
-                    setOpen(false);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                options={envelopes.map((e) => ({ value: e.id, label: e.name }))}
-              />
-              <ToggleRow
-                label={`Always for ${merchantKey(txn.description)}`}
-                hint="Every transaction from this merchant goes in the envelope you pick."
-                value={alwaysEnvelope}
-                onChange={setAlwaysEnvelope}
-              />
-              {split ? (
-                <Text variant="caption" color={p.textFaint}>
-                  This one is split. Picking an envelope puts all of it there.
-                </Text>
-              ) : null}
-            </View>
-          ) : editable ? (
-          <>
-          <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
-            Category — what kind of spending it is
-          </Text>
-          <ChipGroup value={category} onChange={setCat} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
-          <ToggleRow
-            label={`Always use this category for ${merchantKey(txn.description)}`}
-            hint="Applies to past and future transactions from this merchant."
-            value={always}
-            onChange={setAlways}
-          />
-          {spending ? (
-            <View style={styles.fundBox}>
-              <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
-                Envelope — which pot pays for it
-              </Text>
-              {/* one chip per envelope; the one the rules pick is marked "auto", and choosing it again clears a hand-picked one */}
-              <ChipGroup
-                value={envelope || byRulesId || ''}
-                onChange={(id) => setEnvelope(id === byRulesId ? '' : id)}
-                options={envelopes.map((e) => ({ value: e.id, label: e.id === byRulesId ? `${e.name} · auto` : e.name }))}
-              />
-              <Text variant="caption" color={p.textFaint}>
-                {split && !envelope
-                  ? 'This one is split across envelopes. Picking one puts all of it there.'
-                  : envelope && envelope !== byRulesId
-                    ? byRules
-                      ? `Picked by hand. Its category or merchant rule would put it in ${byRules.name}.`
-                      : 'Picked by hand.'
-                    : byRules
-                      ? `${byRules.name} is picked automatically from its ${current?.source === 'merchant' ? 'merchant' : current?.source === 'account' ? 'account' : 'category'}.`
-                      : categoryEnvelopes(category, envelopeCtx).length > 1
-                        ? `${category} is in ${categoryEnvelopes(category, envelopeCtx)
-                            .map((id) => envelopeById(id)?.name ?? '?')
-                            .join(', ')} — pick one.`
-                        : 'No envelope yet. Pick one, or give its category an envelope on the Envelopes page.'}
-              </Text>
-              {envelope && envelope !== byRulesId ? (
-                <ToggleRow
-                  label={`Always put ${merchantKey(txn.description)} in this envelope`}
-                  hint="Every transaction from this merchant goes in this envelope."
-                  value={alwaysEnvelope}
-                  onChange={setAlwaysEnvelope}
-                />
-              ) : null}
-            </View>
-          ) : null}
-          </>
-          ) : (
+        <View style={[styles.editor, busy && { opacity: 0.6 }]}>
+          {!editable ? (
             <Text variant="caption" color={p.textMuted}>
               Only this account’s owner can change or delete it.
             </Text>
-          )}
+          ) : null}
+
+          {editable && spending && splitting ? (
+            <SplitPanel
+              totalCents={-txn.amount_cents}
+              busy={busy}
+              preselect={suggested}
+              onCancel={() => setSplitting(false)}
+              onSave={(parts) => run(() => splitTxn(txn, parts))}
+            />
+          ) : null}
+
+          {editable && spending && !splitting ? (
+            <View style={styles.fundBox}>
+              <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+                Envelope
+              </Text>
+              <Text variant="caption" color={p.textFaint}>
+                {status}
+              </Text>
+              <EnvelopePicker
+                suggested={suggested}
+                selected={split ? null : (current?.envelopeId ?? null)}
+                disabled={busy}
+                // picking the one its rules give (without "remember") just clears a hand pick
+                onPick={(id) => run(() => setTxnEnvelope(txn, id === ruleId && !remember ? null : id, remember))}
+              />
+              <ToggleRow
+                label={`Always put ${merchantKey(txn.description)} here`}
+                hint="Every transaction from this merchant goes in the envelope you tap."
+                value={remember}
+                onChange={setRemember}
+              />
+              <View style={styles.inline}>
+                <Button
+                  small
+                  kind="secondary"
+                  title="Split between envelopes…"
+                  icon={{ ios: 'square.split.2x1', android: 'call_split', web: 'call_split' }}
+                  onPress={() => setSplitting(true)}
+                />
+                {!editCategory ? <Button small kind="ghost" title={`Category: ${txn.category} · Change`} onPress={() => setEditCategory(true)} /> : null}
+              </View>
+            </View>
+          ) : null}
+
+          {editable && categoryOpen && !splitting ? (
+            <View style={styles.fundBox}>
+              <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+                Category
+              </Text>
+              {spending ? (
+                <Text variant="caption" color={p.textFaint}>
+                  Usually set by the envelope. Change it here only if it’s wrong.
+                </Text>
+              ) : null}
+              <ChipGroup value={category} onChange={setCat} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
+              <ToggleRow
+                label={`Always use this category for ${merchantKey(txn.description)}`}
+                hint="Applies to past and future transactions from this merchant."
+                value={always}
+                onChange={setAlways}
+              />
+              <View style={styles.inline}>
+                <View style={styles.flex} />
+                {spending ? <Button small kind="ghost" title="Cancel" onPress={() => setEditCategory(false)} /> : null}
+                <Button
+                  small
+                  title="Save category"
+                  loading={busy}
+                  disabled={category === txn.category && !always}
+                  onPress={() => run(() => setCategory(txn, category, always).then(() => undefined))}
+                />
+              </View>
+            </View>
+          ) : null}
+
           {showRaw ? <RawTxn txn={txn} /> : null}
           {actionError ? (
             <Text variant="caption" color={p.danger}>
@@ -380,6 +405,7 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
             {editable ? (
               <Button
                 kind="danger"
+                small
                 title={confirmDelete ? 'Tap again to delete' : 'Delete'}
                 loading={busy && confirmDelete}
                 onPress={async () => {
@@ -396,29 +422,9 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
                 }}
               />
             ) : null}
-            <Button kind="ghost" title={showRaw ? 'Hide raw' : 'Raw'} onPress={() => setShowRaw((r) => !r)} />
+            <Button small kind="ghost" title={showRaw ? 'Hide raw' : 'Raw'} onPress={() => setShowRaw((r) => !r)} />
             <View style={styles.flex} />
-            <Button kind="ghost" title={editable && !envelopeOnly ? 'Cancel' : 'Close'} onPress={() => setOpen(false)} />
-            {editable && !envelopeOnly ? (
-            <Button
-              title="Save"
-              loading={busy}
-              disabled={category === txn.category && !always && envelope === (txn.envelope_id ?? '') && !alwaysEnvelope}
-              onPress={async () => {
-                setBusy(true);
-                setActionError(null);
-                try {
-                  if (category !== txn.category || always) await setCategory(txn, category, always);
-                  if (envelope !== (txn.envelope_id ?? '') || alwaysEnvelope) await setTxnEnvelope(txn, envelope || null, alwaysEnvelope);
-                  setOpen(false);
-                } catch (e) {
-                  setActionError(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            />
-            ) : null}
+            <Button small kind="ghost" title="Close" onPress={() => setOpen(false)} />
           </View>
         </View>
       ) : null}
@@ -535,6 +541,7 @@ const styles = StyleSheet.create({
   editor: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.md },
   link: { fontWeight: '700', textDecorationLine: 'underline' },
   fundBox: { gap: space.sm },
+  inline: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
   editorActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
   raw: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, padding: space.md, gap: space.sm },
   rawFields: { gap: 2 },

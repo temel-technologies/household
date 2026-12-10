@@ -40,9 +40,9 @@ function EnvelopeEditor() {
   const [budget, setBudget] = useState(existing?.monthly_budget_cents != null ? (existing.monthly_budget_cents / 100).toFixed(2) : '');
   const [accountIds, setAccountIds] = useState<string[]>(links.map((l) => l.account_id));
   const [primary, setPrimary] = useState<string>(links.find((l) => l.is_primary)?.account_id ?? links[0]?.account_id ?? '');
-  const [categories, setCategories] = useState<string[]>(
-    existing ? fundRules.filter((r) => r.rule_type === 'category' && r.envelope_id === existing.id).map((r) => r.pattern) : [],
-  );
+  // an envelope covers one category (a category can feed many envelopes); older envelopes may still have several
+  const hadCategories = existing ? fundRules.filter((r) => r.rule_type === 'category' && r.envelope_id === existing.id).map((r) => r.pattern) : [];
+  const [category, setCategory] = useState<string>(hadCategories[0] ?? '');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +58,7 @@ function EnvelopeEditor() {
     setError(null);
     try {
       await saveEnvelope(
-        { name, purpose: purpose || null, monthly_budget_cents: budgetCents, accountIds, primaryAccountId: primary || null, categories },
+        { name, purpose: purpose || null, monthly_budget_cents: budgetCents, accountIds, primaryAccountId: primary || null, categories: category ? [category] : [] },
         existing?.id,
       );
       closeTo('/finances/envelopes');
@@ -121,8 +121,15 @@ function EnvelopeEditor() {
 
       <Card>
         <FormRow
-          label="Categories this envelope covers"
-          hint="A category in only this envelope lands here automatically. A category in several envelopes (Dining for Dates and Shared dining) is suggested for each, and you pick one in To sort.">
+          label="Category"
+          hint="Spending in this category comes here — automatically if no other envelope has it, otherwise it's suggested in To sort (Dining for Dates and Shared dining). Putting a transaction in this envelope sets its category. Optional.">
+          {hadCategories.length > 1 ? (
+            <Banner
+              tone="warn"
+              title="Pick one category"
+              body={`This envelope has ${hadCategories.join(', ')}. An envelope now covers one category — saving keeps the one you pick.`}
+            />
+          ) : null}
           <MultiChips
             options={CATEGORIES.filter((c) => !NON_SPEND_CATEGORIES.has(c)).map((c) => {
               const others = fundRules
@@ -130,8 +137,8 @@ function EnvelopeEditor() {
                 .map((r) => envelopeById(r.envelope_id)?.name ?? '?');
               return { value: c, label: others.length ? `${c} (also ${others.join(', ')})` : c, color: categoryColor(c) };
             })}
-            values={categories}
-            onToggle={(v) => setCategories(toggle(categories, v))}
+            values={category ? [category] : []}
+            onToggle={(v) => setCategory(v === category ? '' : v)}
           />
         </FormRow>
         <Text variant="caption" color={p.textFaint}>

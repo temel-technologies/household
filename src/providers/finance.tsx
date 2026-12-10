@@ -1,6 +1,6 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-import { findTransferPairs, Txn } from '@/lib/finance/analysis';
+import { findTransferPairs, isSpending, Txn } from '@/lib/finance/analysis';
 import { CategoryRule, merchantKey } from '@/lib/finance/categories';
 import { Envelope, EnvelopeAccount, EnvelopeContext, EnvTxn, FundRule, SplitPart } from '@/lib/finance/envelopes';
 import { IncomeSource } from '@/lib/finance/income';
@@ -110,6 +110,10 @@ type FinanceState = {
   splitsFor: (key: string) => SplitPart[] | undefined;
   /** put one transaction in an envelope (null = back to the rules); optionally every one from that merchant */
   setTxnEnvelope: (t: Transaction, envelopeId: string | null, alwaysForMerchant: boolean) => Promise<void>;
+  /** share one transaction between envelopes; its category becomes the biggest share's envelope's */
+  splitTxn: (t: Transaction, parts: SplitPart[]) => Promise<void>;
+  /** the category an envelope covers (each envelope has at most one) */
+  envelopeCategory: (envelopeId: string | null | undefined) => string | null;
   accountById: (id: string | null | undefined) => FinanceAccount | undefined;
   canEdit: (a: FinanceAccount) => boolean;
   refresh: () => Promise<void>;
@@ -314,6 +318,29 @@ export function FinanceProvider({ children }: PropsWithChildren) {
       splitMap.set(key, [...(splitMap.get(key) ?? []), { envelopeId: x.envelope_id, cents: x.amount_cents }]);
     }
     const canEdit = (a: FinanceAccount) => a.owner_id === null || a.owner_id === myId;
+    const categoryOf = (envelopeId: string | null | undefined) =>
+      envelopeId ? (fundRules.find((r) => r.rule_type === 'category' && r.envelope_id === envelopeId)?.pattern ?? null) : null;
+    /** remember a merchant's category and apply it to its other spending on accounts we can edit */
+    const recategorizeMerchant = async (pattern: string, category: string, exceptId: string) => {
+      const { error: re } = await supabase
+        .from('finance_category_rules')
+        .upsert({ household_id: hid, pattern, category }, { onConflict: 'household_id,pattern' });
+      if (re) throw re;
+      const editable = new Set(accounts.filter(canEdit).map((a) => a.id));
+      const others = transactions.filter(
+        (x) => x.id !== exceptId && editable.has(x.account_id) && isSpending(x) && x.category !== category && x.description.toUpperCase().includes(pattern),
+      );
+      if (others.length) {
+        const { error: ue } = await supabase
+          .from('finance_transactions')
+          .update({ category })
+          .in(
+            'id',
+            others.map((x) => x.id),
+          );
+        if (ue) throw ue;
+      }
+    };
 
     return {
       loading,
@@ -468,17 +495,44 @@ export function FinanceProvider({ children }: PropsWithChildren) {
 
       setTxnEnvelope: async (t, envelopeId, alwaysForMerchant) => {
         if (!hid) throw new Error('No household');
+        // the envelope decides the category: you only ever pick the envelope
+        const category = categoryOf(envelopeId);
         if (alwaysForMerchant && envelopeId) {
           // a merchant rule covers this one and every other transaction from the same place
-          await putMerchantRule(merchantKey(t.description), envelopeId);
+          const pattern = merchantKey(t.description);
+          await putMerchantRule(pattern, envelopeId);
+          if (category && pattern.length >= 2) await recategorizeMerchant(pattern, category, t.id);
           envelopeId = null;
         }
-        const { error: e } = await supabase.from('finance_transactions').update({ envelope_id: envelopeId }).eq('id', t.id);
+        const { error: e } = await supabase
+          .from('finance_transactions')
+          .update(category ? { envelope_id: envelopeId, category } : { envelope_id: envelopeId })
+          .eq('id', t.id);
         if (e) throw e;
         // one envelope chosen for this charge replaces any split it had
         await supabase.from('finance_splits').delete().eq('txn_id', t.id);
         await refresh();
       },
+
+      splitTxn: async (t, parts) => {
+        if (!hid) throw new Error('No household');
+        const biggest = [...parts].sort((a, b) => b.cents - a.cents)[0];
+        const category = categoryOf(biggest?.envelopeId);
+        const { error: de } = await supabase.from('finance_splits').delete().eq('txn_id', t.id);
+        if (de) throw de;
+        const { error: e } = await supabase
+          .from('finance_transactions')
+          .update(category ? { envelope_id: null, category } : { envelope_id: null })
+          .eq('id', t.id);
+        if (e) throw e;
+        const { error: se } = await supabase
+          .from('finance_splits')
+          .insert(parts.map((x) => ({ household_id: hid, txn_id: t.id, envelope_id: x.envelopeId, amount_cents: x.cents })));
+        if (se) throw se;
+        await refresh();
+      },
+
+      envelopeCategory: categoryOf,
 
       accountById: (id) => (id ? accounts.find((a) => a.id === id) : undefined),
       canEdit,
