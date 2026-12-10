@@ -133,6 +133,21 @@ export function AccountCard({ account, inCents, outCents }: { account: FinanceAc
   );
 }
 
+/** An account name shown as a highlighted link to that account's page. */
+export function AccountLink({ account, variant = 'caption' }: { account: FinanceAccount; variant?: 'caption' | 'label' }) {
+  const p = usePalette();
+  return (
+    <Text
+      variant={variant}
+      color={p.accent}
+      style={styles.link}
+      accessibilityRole="link"
+      onPress={() => router.push({ pathname: '/finances/[accountId]', params: { accountId: account.id } })}>
+      {account.name}
+    </Text>
+  );
+}
+
 /** One transaction; tap to change its category (optionally for every purchase from that merchant). */
 export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAccount?: boolean }) {
   const p = usePalette();
@@ -146,21 +161,14 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
   const pair = txn.transfer_pair_id ? transactions.find((t) => t.id === txn.transfer_pair_id) : undefined;
   const pairAccount = accountById(pair?.account_id);
 
-  const detail = [
-    showAccount && account ? account.name : null,
-    txn.kind === 'transfer'
-      ? pairAccount
-        ? txn.amount_cents < 0
-          ? `to ${pairAccount.name}`
-          : `from ${pairAccount.name}`
-        : txn.amount_cents < 0
-          ? 'to an account not uploaded'
-          : 'from an account not uploaded'
-      : null,
-    txn.kind === 'refund' ? 'refund' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  // Pieces of the line under the description; account names are links to that account.
+  const detail: (string | { account: FinanceAccount; prefix?: string })[] = [];
+  if (showAccount && account) detail.push({ account });
+  if (txn.kind === 'transfer') {
+    if (pairAccount) detail.push({ account: pairAccount, prefix: txn.amount_cents < 0 ? 'to ' : 'from ' });
+    else detail.push(txn.amount_cents < 0 ? 'to an account not uploaded' : 'from an account not uploaded');
+  }
+  if (txn.kind === 'refund') detail.push('refund');
 
   return (
     <View style={[styles.txn, { borderBottomColor: p.border }]}>
@@ -176,9 +184,21 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
                 {txn.category}
               </Text>
             </View>
-            {detail ? (
+            {detail.length ? (
               <Text variant="caption" color={p.textMuted} numberOfLines={1} style={styles.flex}>
-                {detail}
+                {detail.map((d, i) => (
+                  <Text key={i} variant="caption" color={p.textMuted}>
+                    {i ? ' · ' : ''}
+                    {typeof d === 'string' ? (
+                      d
+                    ) : (
+                      <>
+                        {d.prefix}
+                        <AccountLink account={d.account} />
+                      </>
+                    )}
+                  </Text>
+                ))}
               </Text>
             ) : null}
           </View>
@@ -275,5 +295,6 @@ const styles = StyleSheet.create({
   txnMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 3 },
   catChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
   editor: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.md },
+  link: { fontWeight: '700', textDecorationLine: 'underline' },
   editorActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
 });

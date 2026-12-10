@@ -35,10 +35,23 @@ export function Text({
   style,
   children,
   numberOfLines,
-}: PropsWithChildren<{ variant?: TextVariant; color?: string; style?: StyleProp<TextStyle>; numberOfLines?: number }>) {
+  onPress,
+  accessibilityRole,
+}: PropsWithChildren<{
+  variant?: TextVariant;
+  color?: string;
+  style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
+  onPress?: () => void;
+  accessibilityRole?: 'link' | 'button';
+}>) {
   const p = usePalette();
   return (
-    <RNText numberOfLines={numberOfLines} style={[textStyles[variant], { color: color ?? p.text }, style]}>
+    <RNText
+      numberOfLines={numberOfLines}
+      onPress={onPress}
+      accessibilityRole={accessibilityRole}
+      style={[textStyles[variant], { color: color ?? p.text }, style]}>
       {children}
     </RNText>
   );

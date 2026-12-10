@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { AccountCard, CategoryBars, TxnList } from '@/components/finance/parts';
+import { AccountCard, AccountLink, CategoryBars, TxnList } from '@/components/finance/parts';
 import { Banner, Button, Card, Empty, Icon, Loading, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
 import { categoryBreakdown, formatMoney, monthLabel, monthsWithData, totals, transferFlows } from '@/lib/finance/analysis';
 import { useFinance } from '@/providers/finance';
@@ -14,7 +14,7 @@ type Scope = 'all' | 'shared' | 'mine' | 'partner';
 export default function FinancesOverview() {
   const p = usePalette();
   const { today, me, members } = useHousehold();
-  const { loading, error, accounts, transactions, accountById } = useFinance();
+  const { loading, error, accounts, transactions } = useFinance();
   const partner = members.find((m) => m.user_id !== me?.user_id);
 
   const months = monthsWithData(transactions);
@@ -107,13 +107,9 @@ export default function FinancesOverview() {
             {flows.length ? (
               flows.map((f) => (
                 <View key={`${f.from}>${f.to}`} style={styles.flow}>
-                  <Text variant="label" numberOfLines={1} style={styles.flex}>
-                    {accountById(f.from)?.name ?? 'Not uploaded'}
-                  </Text>
+                  <FlowEnd id={f.from} />
                   <Icon name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' }} size={16} color={p.textMuted} />
-                  <Text variant="label" numberOfLines={1} style={styles.flex}>
-                    {accountById(f.to)?.name ?? 'Not uploaded'}
-                  </Text>
+                  <FlowEnd id={f.to} />
                   <Text variant="label">{formatMoney(f.cents)}</Text>
                 </View>
               ))
@@ -152,6 +148,18 @@ export default function FinancesOverview() {
         </>
       )}
     </Screen>
+  );
+}
+
+/** One side of a transfer: the account as a link, or "Not uploaded". */
+function FlowEnd({ id }: { id: string | null }) {
+  const p = usePalette();
+  const { accountById } = useFinance();
+  const account = accountById(id);
+  return (
+    <Text variant="label" numberOfLines={1} color={account ? undefined : p.textFaint} style={styles.flex}>
+      {account ? <AccountLink account={account} variant="label" /> : 'Not uploaded'}
+    </Text>
   );
 }
 
