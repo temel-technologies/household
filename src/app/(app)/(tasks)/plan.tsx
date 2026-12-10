@@ -52,10 +52,10 @@ export default function Plan() {
 
   const view = useMemo(() => planView(items, date), [items, date]);
 
-  // The deck: upcoming tasks nobody has claimed and I haven't passed on — the day's tasks, then big jobs coming up.
-  // Overdue leftovers stay out of it; they live in Today's Overdue section and the full list below.
+  // Only the chosen day: tasks open on that day that nobody has claimed and I haven't passed on.
+  // Overdue leftovers live in Today's Overdue section; big jobs coming later get a heads-up line.
   const cards = useMemo(
-    () => [...view.options, ...view.headsUp].filter((o) => !o.planned_by && !passed.has(o.id)),
+    () => view.options.filter((o) => !o.planned_by && !passed.has(o.id)),
     [view, passed],
   );
   const decidedToday = history.filter((h) => h.date === date).length;
@@ -79,7 +79,7 @@ export default function Plan() {
     else updatePasses((ids) => ids.delete(last.item.id));
   };
 
-  const all = [...view.carryOver, ...view.options, ...view.headsUp];
+  const all = view.options;
   const mine = all.filter((o) => o.planned_by === me?.user_id && (o.planned_for === null || o.planned_for === date));
 
   // Workload split for the chosen day
@@ -114,6 +114,15 @@ export default function Plan() {
           </View>
         ))}
       </View>
+
+      {view.headsUp.length ? (
+        <Text variant="caption" color={p.warn}>
+          Heads up:{' '}
+          {view.headsUp
+            .map((o) => `${o.task.title} (${relativeDayInline(o.window_start, today)})`)
+            .join(', ')}
+        </Text>
+      ) : null}
 
       {cards.length || decidedToday ? (
         <PlanDeck
@@ -151,11 +160,11 @@ export default function Plan() {
 
       <Button
         kind="ghost"
-        title={showList ? 'Hide full list' : `Show all ${all.length} open tasks`}
+        title={showList ? 'Hide full list' : `Show all ${all.length} open ${which}`}
         onPress={() => setShowList((v) => !v)}
       />
       {showList ? (
-        <Section title="Everything open" count={all.length}>
+        <Section title={`Everything open ${which}`} count={all.length}>
           {all.map((o) => (
             <PlanRow key={o.id} item={o} date={date} />
           ))}
