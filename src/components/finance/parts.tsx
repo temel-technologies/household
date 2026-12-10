@@ -200,10 +200,31 @@ export function BacksEnvelopes({ account }: { account: FinanceAccount }) {
  * split it between several) and the envelope sets the category; the category itself is tucked
  * behind "Change". Transfers and income open on their category.
  */
-export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAccount?: boolean; envelopeOnly?: boolean }) {
+export function TxnRow({
+  txn,
+  showAccount = false,
+  open: openProp,
+  onOpenChange,
+  onSorted,
+}: {
+  txn: Transaction;
+  showAccount?: boolean;
+  envelopeOnly?: boolean;
+  /** controlled open state (the Transactions page opens one row at a time) */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** called after an envelope, split or category is saved, e.g. to open the next row */
+  onSorted?: () => void;
+}) {
   const p = usePalette();
   const { accountById, canEdit, setCategory, transactions, envelopeCtx, envelopeById, setTxnEnvelope, splitTxn, splitsFor, deleteTransaction } = useFinance();
-  const [open, setOpen] = useState(false);
+  const [openLocal, setOpenLocal] = useState(false);
+  const open = openProp ?? openLocal;
+  const setOpen = (next: boolean | ((o: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) onOpenChange(value);
+    else setOpenLocal(value);
+  };
   const [category, setCat] = useState(txn.category);
   const [always, setAlways] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -249,9 +270,10 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
     setActionError(null);
     try {
       await work();
-      setOpen(false);
       setSplitting(false);
       setEditCategory(false);
+      if (onSorted) onSorted();
+      else setOpen(false);
     } catch (e) {
       setActionError(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -340,6 +362,7 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
               </Text>
               <EnvelopePicker
                 suggested={suggested}
+                suggestedFor={txn.category}
                 selected={split ? null : (current?.envelopeId ?? null)}
                 disabled={busy}
                 // picking the one its rules give (without "remember") just clears a hand pick
@@ -481,12 +504,26 @@ function RawTxn({ txn }: { txn: Transaction }) {
 }
 
 /** Transactions grouped by date, newest first. */
-export function TxnList({ txns, showAccount = false, envelopeOnly = false }: { txns: Transaction[]; showAccount?: boolean; envelopeOnly?: boolean }) {
+export function TxnList({
+  txns,
+  showAccount = false,
+  envelopeOnly = false,
+  autoNext = false,
+}: {
+  txns: Transaction[];
+  showAccount?: boolean;
+  envelopeOnly?: boolean;
+  /** one row open at a time; saving a row opens the next one */
+  autoNext?: boolean;
+}) {
   const p = usePalette();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const ordered = [...txns].sort((a, b) => b.txn_date.localeCompare(a.txn_date));
   const groups = new Map<string, Transaction[]>();
-  for (const t of [...txns].sort((a, b) => b.txn_date.localeCompare(a.txn_date))) {
+  for (const t of ordered) {
     groups.set(t.txn_date, [...(groups.get(t.txn_date) ?? []), t]);
   }
+  const nextAfter = (id: string) => ordered[ordered.findIndex((t) => t.id === id) + 1]?.id ?? null;
   if (!txns.length) {
     return (
       <Text variant="caption" color={p.textMuted}>
@@ -502,7 +539,19 @@ export function TxnList({ txns, showAccount = false, envelopeOnly = false }: { t
             {formatShort(date)}
           </Text>
           {rows.map((t) => (
-            <TxnRow key={t.id} txn={t} showAccount={showAccount} envelopeOnly={envelopeOnly} />
+            <TxnRow
+              key={t.id}
+              txn={t}
+              showAccount={showAccount}
+              envelopeOnly={envelopeOnly}
+              {...(autoNext
+                ? {
+                    open: openId === t.id,
+                    onOpenChange: (o: boolean) => setOpenId(o ? t.id : null),
+                    onSorted: () => setOpenId(nextAfter(t.id)),
+                  }
+                : {})}
+            />
           ))}
         </View>
       ))}

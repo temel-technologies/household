@@ -19,6 +19,7 @@ export function EnvelopePicker({
   disabled = false,
   onPick,
   labelFor,
+  suggestedFor,
 }: {
   suggested?: string[];
   selected?: string | null;
@@ -26,6 +27,8 @@ export function EnvelopePicker({
   onPick: (envelopeId: string) => void;
   /** accessibility label for each chip */
   labelFor?: (name: string) => string;
+  /** the category the suggestions come from, to explain the highlighted chips */
+  suggestedFor?: string;
 }) {
   const p = usePalette();
   const { envelopes } = useFinance();
@@ -40,6 +43,11 @@ export function EnvelopePicker({
   return (
     <View style={styles.wrap}>
       {envelopes.length > SHOW ? <EnvelopeSearch value={query} onChange={setQuery} /> : null}
+      {suggested.length && suggestedFor ? (
+        <Text variant="caption" color={p.textFaint}>
+          Highlighted: {suggested.length === 1 ? 'the envelope' : 'envelopes'} for {suggestedFor}
+        </Text>
+      ) : null}
       <View style={styles.chips}>
         {shown.map((e) => {
           const on = e.id === selected;

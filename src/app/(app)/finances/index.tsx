@@ -108,6 +108,7 @@ export default function FinancesOverview() {
         <Section
           title="Spending by category"
           accent={p.skip}
+          action={<Button small kind="secondary" title="All transactions" onPress={() => router.push('/finances/transactions')} />}
           subtitle={breakdown.length ? `${formatMoney(sums.spending)} this month · tap a category for its transactions` : undefined}>
           <CategoryBars rows={breakdown} selected={category} onSelect={setCategory} />
           {category ? (

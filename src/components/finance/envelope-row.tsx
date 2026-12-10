@@ -66,7 +66,7 @@ export function matchesEnvelope(e: Envelope, query: string) {
 }
 
 /** Search box for envelopes, with a clear button. */
-export function EnvelopeSearch({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function EnvelopeSearch({ value, onChange, placeholder = 'Search envelopes' }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   const p = usePalette();
   return (
     <View style={[styles.search, { backgroundColor: p.surface, borderColor: p.border }]}>
@@ -74,13 +74,13 @@ export function EnvelopeSearch({ value, onChange }: { value: string; onChange: (
       <TextInput
         value={value}
         onChangeText={onChange}
-        placeholder="Search envelopes"
+        placeholder={placeholder}
         placeholderTextColor={p.textFaint}
         autoCorrect={false}
         autoCapitalize="none"
         clearButtonMode="never"
         returnKeyType="search"
-        accessibilityLabel="Search envelopes"
+        accessibilityLabel={placeholder}
         style={[styles.searchInput, { color: p.text }]}
       />
       {value ? (

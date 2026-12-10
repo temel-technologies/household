@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -48,6 +49,13 @@ export default function Sort() {
         />
       }>
       <ToSortBanner />
+      <Button
+        small
+        kind="ghost"
+        title="See all transactions"
+        onPress={() => router.push('/finances/transactions')}
+        style={{ alignSelf: 'flex-start', marginTop: -space.md }}
+      />
       {unsorted.length ? (
         <>
           <Text color={p.textMuted}>
@@ -125,6 +133,7 @@ function SortRow({ txn, remember }: { txn: Transaction; remember: boolean }) {
         <>
           <EnvelopePicker
             suggested={suggested}
+            suggestedFor={txn.category}
             disabled={busy}
             onPick={(id) => run(() => setTxnEnvelope(txn, id, remember))}
             labelFor={(name) => `Put ${txn.description} in ${name}${remember ? `, and always for ${merchantKey(txn.description)}` : ''}`}
