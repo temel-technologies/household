@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { LogCard, PlanCard } from '@/components/dashboard-cards';
 import { TaskRow } from '@/components/task-row';
-import { Banner, Button, Empty, PageHeader, Screen, Section, Text } from '@/components/ui';
+import { Banner, Button, Empty, PageHeader, Screen, Section } from '@/components/ui';
 import { formatShort, WEEKDAY_LONG, weekday } from '@/lib/dates';
 import { todayView } from '@/lib/occurrences';
 import { useHousehold } from '@/providers/household';
@@ -51,7 +51,12 @@ export default function Today() {
       {view.overdue.length ? (
         <Section
           title="Overdue"
-          tone="warn"
+          accent={p.warn}
+          subtitle={
+            household?.auto_close_overdue
+              ? 'Past their window. Swipe right if you did it.'
+              : 'Past their window. Swipe right if you did it, or close them all (auto-close is in Settings).'
+          }
           count={view.overdue.length}
           action={
             <Button
@@ -65,11 +70,6 @@ export default function Today() {
               }}
             />
           }>
-          {household?.auto_close_overdue ? null : (
-            <Text variant="caption" color={p.textMuted}>
-              Swipe right if you did it, or close them all. You can turn on auto-close in Settings.
-            </Text>
-          )}
           {view.overdue.map((o) => (
             <TaskRow key={o.id} item={o} />
           ))}
@@ -77,22 +77,25 @@ export default function Today() {
       ) : null}
 
       {tasks.length > 0 ? (
-        <Section title="My plan" count={view.mine.length}>
+        <Section
+          title="My plan"
+          accent={me?.color ?? p.accent}
+          subtitle="Yours for today · swipe right when done, left to skip"
+          count={view.mine.length}>
           {view.mine.length ? (
-            view.mine.map((o) => <TaskRow key={o.id} item={o} showOwner={false} />)
+            view.mine.map((o) => <TaskRow key={o.id} item={o} />)
           ) : (
-            <Empty title="Nothing claimed for today" body="Pick from the list below, or tap a task → “I'll do it today”." />
+            <Empty title="Nothing claimed for today" body="Tap Take on anything up for grabs below." />
           )}
-          {view.mine.length ? (
-            <Text variant="caption" color={p.textFaint}>
-              Swipe right to finish · swipe left to skip · tap for options
-            </Text>
-          ) : null}
         </Section>
       ) : null}
 
       {view.available.length ? (
-        <Section title="Up for grabs" count={view.available.length}>
+        <Section
+          title="Up for grabs"
+          accent={p.skip}
+          subtitle="Nobody has these yet · tap Take to make one yours"
+          count={view.available.length}>
           {view.available.map((o) => (
             <TaskRow key={o.id} item={o} />
           ))}
@@ -100,7 +103,11 @@ export default function Today() {
       ) : null}
 
       {view.later.length ? (
-        <Section title="Planned for later" count={view.later.length}>
+        <Section
+          title="Planned for later"
+          accent={p.textFaint}
+          subtitle="Already claimed for another day"
+          count={view.later.length}>
           {view.later.map((o) => (
             <TaskRow key={o.id} item={o} />
           ))}
@@ -110,6 +117,8 @@ export default function Today() {
       {partner && view.others.length ? (
         <Section
           title={`${partner.display_name}'s plan`}
+          accent={partner.color}
+          subtitle={`${partner.display_name} is doing these today`}
           count={view.others.length}
           action={<Button small kind="ghost" title={showPartner ? 'Hide' : 'Show'} onPress={() => setShowPartner((s) => !s)} />}>
           {showPartner ? view.others.map((o) => <TaskRow key={o.id} item={o} />) : null}
@@ -117,7 +126,7 @@ export default function Today() {
       ) : null}
 
       {view.done.length ? (
-        <Section title="Done today" count={view.done.length}>
+        <Section title="Done today" accent={p.done} count={view.done.length}>
           {view.done.map((o) => (
             <TaskRow key={o.id} item={o} />
           ))}

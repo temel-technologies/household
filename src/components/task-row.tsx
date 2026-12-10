@@ -5,7 +5,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { SwipeableMethods, SwipeDirection } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
-import { Avatar, Button, EffortPips, Icon, Text } from '@/components/ui';
+import { Button, EffortPips, Icon, OwnerTag, Text } from '@/components/ui';
 import { formatShort, relativeDay, relativeDayInline } from '@/lib/dates';
 import { completedOn, Item } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
@@ -20,7 +20,7 @@ const haptic = () => {
  * One occurrence. Swipe right → done, swipe left → skip. Tap the circle to complete,
  * tap the row for more actions (plan, hand to partner, edit).
  */
-export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: boolean }) {
+export function TaskRow({ item }: { item: Item }) {
   const p = usePalette();
   const { today, complete, reopen, skip, plan, unplan, memberById, members, me, eventById } = useHousehold();
   const event = eventById(item.task.event_id);
@@ -48,8 +48,12 @@ export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: bo
     ? `Done ${relativeDayInline(completedOn(item) ?? today, today)}`
     : windowLabel({ start: item.window_start, end: item.window_end }, today);
 
-  const plannedNote =
-    !done && item.planned_for && item.planned_for > today ? ` · planned ${relativeDay(item.planned_for, today)}` : '';
+  // Who has it, shown the same way in every section: "You", "You · Tomorrow", "Sam", or a Take button.
+  const ownerLabel = owner
+    ? `${owner.user_id === me?.user_id ? 'You' : owner.display_name}${
+        !done && item.planned_for && item.planned_for > today ? ` · ${relativeDay(item.planned_for, today)}` : ''
+      }`
+    : null;
 
   return (
     <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(200)}>
@@ -117,14 +121,17 @@ export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: bo
             <View style={styles.meta}>
               <Text variant="caption" color={overdue ? p.warn : p.textMuted} style={overdue && { fontWeight: '600' }}>
                 {meta}
-                {plannedNote}
                 {event ? ` · for ${event.title}` : ''}
               </Text>
               <EffortPips value={item.effort} size={5} />
             </View>
           </View>
 
-          {showOwner ? <Avatar member={owner} /> : null}
+          {owner && ownerLabel ? (
+            <OwnerTag member={owner} label={ownerLabel} />
+          ) : !done ? (
+            <Button small kind="secondary" title="Take" onPress={() => plan(item, today)} />
+          ) : null}
         </Pressable>
       </ReanimatedSwipeable>
 

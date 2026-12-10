@@ -126,9 +126,47 @@ export function Section({
   count,
   action,
   tone,
+  accent,
+  subtitle,
   children,
-}: PropsWithChildren<{ title: string; count?: number; action?: ReactNode; tone?: 'warn' }>) {
+}: PropsWithChildren<{
+  title: string;
+  count?: number;
+  action?: ReactNode;
+  tone?: 'warn';
+  /** draws the section as its own tinted box with this colour on the left edge */
+  accent?: string;
+  subtitle?: string;
+}>) {
   const p = usePalette();
+  if (accent) {
+    return (
+      <View style={[styles.box, { borderColor: p.border, borderLeftColor: accent, backgroundColor: `${accent}12` }]}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.boxTitle}>
+            <View style={[styles.boxDot, { backgroundColor: accent }]} />
+            <Text variant="heading" color={accent}>
+              {title}
+            </Text>
+            {count !== undefined ? (
+              <View style={[styles.boxCount, { backgroundColor: `${accent}26` }]}>
+                <Text variant="caption" color={accent} style={{ fontWeight: '700' }}>
+                  {count}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {action}
+        </View>
+        {subtitle ? (
+          <Text variant="caption" color={p.textMuted} style={styles.boxSubtitle}>
+            {subtitle}
+          </Text>
+        ) : null}
+        <View style={styles.sectionBody}>{children}</View>
+      </View>
+    );
+  }
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
@@ -240,6 +278,24 @@ export function Avatar({ member, size = 22 }: { member?: Member; size?: number }
       <RNText style={{ color: '#fff', fontSize: size * 0.5, fontWeight: '700', fontFamily: fonts.body }}>
         {member.display_name.slice(0, 1).toUpperCase()}
       </RNText>
+    </View>
+  );
+}
+
+/** Who has a task: avatar + "You" / name (+ day). Optional ✕ to hand it back. */
+export function OwnerTag({ member, label, onRemove }: { member: Member; label: string; onRemove?: () => void }) {
+  const p = usePalette();
+  return (
+    <View style={[styles.ownerTag, { borderColor: member.color }]}>
+      <Avatar member={member} size={18} />
+      <Text variant="caption" color={p.text} style={styles.ownerText} numberOfLines={1}>
+        {label}
+      </Text>
+      {onRemove ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Give back`} hitSlop={8} onPress={onRemove}>
+          <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={12} color={p.textMuted} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -465,6 +521,17 @@ const styles = StyleSheet.create({
   section: { gap: space.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },
   sectionBody: { gap: space.sm },
+  box: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderLeftWidth: 4,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: space.sm,
+  },
+  boxTitle: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  boxDot: { width: 8, height: 8, borderRadius: 4 },
+  boxCount: { borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
+  boxSubtitle: { marginTop: -4 },
   card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
   button: {
     flexDirection: 'row',
@@ -479,6 +546,18 @@ const styles = StyleSheet.create({
   buttonSmall: { paddingVertical: 6, paddingHorizontal: space.md, borderRadius: radius.sm },
   pips: { flexDirection: 'row', gap: 3, alignItems: 'center' },
   avatar: { alignItems: 'center', justifyContent: 'center' },
+  ownerTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingLeft: 3,
+    paddingRight: space.sm,
+    paddingVertical: 3,
+    maxWidth: 170,
+  },
+  ownerText: { fontWeight: '600', flexShrink: 1 },
   segmented: { flexDirection: 'row', borderRadius: radius.md, padding: 3, gap: 3 },
   segment: {
     flex: 1,

@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Decision, PlanDeck } from '@/components/plan-deck';
-import { Avatar, Button, EffortPips, Empty, Icon, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
-import { addDays, formatShort, relativeDayInline } from '@/lib/dates';
+import { Avatar, Button, EffortPips, Empty, OwnerTag, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
+import { addDays, formatShort, relativeDay, relativeDayInline } from '@/lib/dates';
 import { Item, planView } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
 import { backTo } from '@/lib/navigation';
@@ -80,6 +80,7 @@ export default function Plan() {
   };
 
   const all = view.options;
+  const unclaimed = all.filter((o) => !o.planned_by).length;
   const mine = all.filter((o) => o.planned_by === me?.user_id && (o.planned_for === null || o.planned_for === date));
 
   // Workload split for the chosen day
@@ -137,8 +138,14 @@ export default function Plan() {
         />
       ) : (
         <Empty
-          title={all.length ? 'Everything is spoken for' : 'Nothing coming up'}
-          body={all.length ? 'Every open task has someone on it.' : 'Add tasks in the Tasks tab.'}
+          title={!all.length ? 'Nothing coming up' : unclaimed ? 'All sorted' : 'Everything is spoken for'}
+          body={
+            !all.length
+              ? 'Add tasks with the + button.'
+              : unclaimed
+                ? `You passed on ${unclaimed} — still up for grabs for ${members.find((m) => m.user_id !== me?.user_id)?.display_name ?? 'your partner'}.`
+                : 'Every open task has someone on it.'
+          }
         />
       )}
 
@@ -178,23 +185,15 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
   const p = usePalette();
   const { me, memberById, plan, unplan, today } = useHousehold();
   const owner = memberById(item.planned_by);
-  const mine = !!me && item.planned_by === me.user_id && (item.planned_for === null || item.planned_for === date);
-  const mineOtherDay = !!me && item.planned_by === me.user_id && !mine;
-  const takenByOther = !!item.planned_by && item.planned_by !== me?.user_id;
+  const mineHere = !!me && item.planned_by === me.user_id && (item.planned_for === null || item.planned_for === date);
+  const label = owner
+    ? `${owner.user_id === me?.user_id ? 'You' : owner.display_name}${
+        item.planned_for && item.planned_for !== date ? ` · ${relativeDay(item.planned_for, today)}` : ''
+      }`
+    : null;
 
   return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: mine }}
-      onPress={() => (mine ? unplan(item) : plan(item, date))}
-      style={({ pressed }) => [
-        styles.row,
-        { backgroundColor: mine ? p.accentSoft : p.surface, borderColor: mine ? p.accent : p.border },
-        pressed && { opacity: 0.85 },
-      ]}>
-      <View style={[styles.box, { borderColor: mine || mineOtherDay ? p.accent : p.textFaint }, mine && { backgroundColor: p.accent }]}>
-        {mine ? <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={14} color={p.onAccent} /> : null}
-      </View>
+    <View style={[styles.row, { backgroundColor: p.surface, borderColor: p.border }]}>
       <View style={styles.body}>
         <Text variant="label" numberOfLines={2}>
           {item.task.title}
@@ -202,15 +201,16 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
         <View style={styles.meta}>
           <Text variant="caption" color={p.textMuted}>
             {windowLabel({ start: item.window_start, end: item.window_end }, today)}
-            {(takenByOther || mineOtherDay) && owner
-              ? ` · ${mineOtherDay ? 'You' : owner.display_name}${item.planned_for ? ` ${relativeDayInline(item.planned_for, today)}` : ''}`
-              : ''}
           </Text>
           <EffortPips value={item.effort} size={5} />
         </View>
       </View>
-      {takenByOther ? <Avatar member={owner} /> : null}
-    </Pressable>
+      {owner && label ? (
+        <OwnerTag member={owner} label={label} onRemove={mineHere ? () => unplan(item) : undefined} />
+      ) : (
+        <Button small kind="secondary" title="Take" onPress={() => plan(item, date)} />
+      )}
+    </View>
   );
 }
 
@@ -226,9 +226,8 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     paddingHorizontal: space.lg,
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 4 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
 });
