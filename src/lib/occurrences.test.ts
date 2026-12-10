@@ -24,6 +24,8 @@ const task = (id: string, extra: Partial<Task> = {}): Task => ({
   active: true,
   created_by: null,
   created_at: '',
+  event_id: null,
+  event_offset_days: null,
   ...extra,
 });
 

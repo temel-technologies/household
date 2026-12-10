@@ -102,3 +102,9 @@ export function relativeDay(iso: ISODate, today: ISODate): string {
   if (diff > 1 && diff < 7) return WEEKDAY_LONG[weekday(iso)];
   return formatShort(iso);
 }
+
+/** relativeDay for use mid-sentence: "by tomorrow", "by Saturday", "by Mon 14 Dec". */
+export function relativeDayInline(iso: ISODate, today: ISODate): string {
+  const label = relativeDay(iso, today);
+  return label === 'Today' || label === 'Tomorrow' || label === 'Yesterday' ? label.toLowerCase() : label;
+}

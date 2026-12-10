@@ -6,7 +6,7 @@ import ReanimatedSwipeable, { SwipeableMethods, SwipeDirection } from 'react-nat
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { Avatar, Button, EffortPips, Icon, Text } from '@/components/ui';
-import { formatShort, relativeDay } from '@/lib/dates';
+import { formatShort, relativeDay, relativeDayInline } from '@/lib/dates';
 import { completedOn, Item } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
 import { useHousehold } from '@/providers/household';
@@ -22,7 +22,8 @@ const haptic = () => {
  */
 export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: boolean }) {
   const p = usePalette();
-  const { today, complete, reopen, skip, plan, unplan, memberById, members, me } = useHousehold();
+  const { today, complete, reopen, skip, plan, unplan, memberById, members, me, eventById } = useHousehold();
+  const event = eventById(item.task.event_id);
   const swipeRef = useRef<SwipeableMethods>(null);
   const [expanded, setExpanded] = useState(false);
   // a swipe ends with a click on web; ignore taps right after a drag
@@ -44,7 +45,7 @@ export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: bo
   };
 
   const meta = done
-    ? `Done ${relativeDay(completedOn(item) ?? today, today).toLowerCase()}`
+    ? `Done ${relativeDayInline(completedOn(item) ?? today, today)}`
     : windowLabel({ start: item.window_start, end: item.window_end }, today);
 
   const plannedNote =
@@ -117,6 +118,7 @@ export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: bo
               <Text variant="caption" color={overdue ? p.warn : p.textMuted} style={overdue && { fontWeight: '600' }}>
                 {meta}
                 {plannedNote}
+                {event ? ` · for ${event.title}` : ''}
               </Text>
               <EffortPips value={item.effort} size={5} />
             </View>
@@ -145,8 +147,12 @@ export function TaskRow({ item, showOwner = true }: { item: Item; showOwner?: bo
           <Button
             small
             kind="ghost"
-            title="Edit task"
-            onPress={() => router.push({ pathname: '/task/[id]', params: { id: item.task_id } })}
+            title={event ? 'Open event' : 'Edit task'}
+            onPress={() =>
+              event
+                ? router.push({ pathname: '/event/[id]', params: { id: event.id } })
+                : router.push({ pathname: '/task/[id]', params: { id: item.task_id } })
+            }
           />
           <Text variant="caption" color={p.textFaint} style={styles.windowNote}>
             Open {formatShort(item.window_start)}

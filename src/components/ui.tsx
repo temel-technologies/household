@@ -408,6 +408,25 @@ export function Banner({
   );
 }
 
+/** Floating round action button, bottom-right, above the safe area. */
+export function Fab({ label, onPress }: { label: string; onPress: () => void }) {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed, hovered }) => [
+        styles.fab,
+        { backgroundColor: p.accent, bottom: insets.bottom + space.xl },
+        (pressed || hovered) && { transform: [{ scale: pressed ? 0.94 : 1.04 }] },
+      ]}>
+      <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} size={26} color={p.onAccent} />
+    </Pressable>
+  );
+}
+
 export function Loading() {
   const p = usePalette();
   return (
@@ -468,6 +487,20 @@ const styles = StyleSheet.create({
     padding: space.xl,
     alignItems: 'center',
     gap: space.xs,
+  },
+  fab: {
+    position: 'absolute',
+    right: space.xl,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   banner: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.lg, padding: space.lg },
 });

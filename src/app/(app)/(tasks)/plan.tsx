@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Decision, PlanDeck } from '@/components/plan-deck';
 import { Avatar, Button, EffortPips, Empty, Icon, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
-import { addDays, formatShort, relativeDay } from '@/lib/dates';
+import { addDays, formatShort, relativeDayInline } from '@/lib/dates';
 import { Item, planView } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
 import { useHousehold } from '@/providers/household';
@@ -193,7 +193,7 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
           <Text variant="caption" color={p.textMuted}>
             {windowLabel({ start: item.window_start, end: item.window_end }, today)}
             {(takenByOther || mineOtherDay) && owner
-              ? ` · ${mineOtherDay ? 'You' : owner.display_name}${item.planned_for ? ` ${relativeDay(item.planned_for, today).toLowerCase()}` : ''}`
+              ? ` · ${mineOtherDay ? 'You' : owner.display_name}${item.planned_for ? ` ${relativeDayInline(item.planned_for, today)}` : ''}`
               : ''}
           </Text>
           <EffortPips value={item.effort} size={5} />

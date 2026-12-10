@@ -7,7 +7,8 @@ import { defaultRemindDays } from '@/lib/defaults';
 import { enrich, Item } from '@/lib/occurrences';
 import { windowsToGenerate } from '@/lib/recurrence';
 import { supabase } from '@/lib/supabase';
-import type { Household, Member, Occurrence, Task, TaskDraft } from '@/lib/types';
+import { prepWindow } from '@/lib/events';
+import type { CalendarEvent, EventDraft, Household, Member, Occurrence, PrepDraft, Task, TaskDraft } from '@/lib/types';
 import { useAuth } from '@/providers/auth';
 
 /** How far back completed tasks are loaded for the log and stats. */
@@ -21,6 +22,12 @@ type HouseholdState = {
   me: Member | null;
   tasks: Task[];
   items: Item[];
+  events: CalendarEvent[];
+  eventById: (id: string | null | undefined) => CalendarEvent | undefined;
+  /** create or update an event; `prep` lead-up tasks are added with it */
+  saveEvent: (draft: EventDraft, id?: string, prep?: PrepDraft[]) => Promise<string>;
+  deleteEvent: (id: string) => Promise<void>;
+  addPrep: (event: CalendarEvent, prep: PrepDraft) => Promise<void>;
   today: ISODate;
   refresh: () => Promise<void>;
   memberById: (id: string | null | undefined) => Member | undefined;
@@ -73,6 +80,7 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
   const [members, setMembers] = useState<Member[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
   const syncing = useRef(false);
 
   const fetchAll = useCallback(async (): Promise<{ household: Household | null; tasks: Task[]; occurrences: Occurrence[] }> => {
@@ -88,11 +96,13 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
       setMembers([]);
       setTasks([]);
       setOccurrences([]);
+      setEvents([]);
       return { household: null, tasks: [], occurrences: [] };
     }
     const hid = membership.household_id as string;
     const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
-    const [h, m, t, o] = await Promise.all([
+    const eventsSince = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+    const [h, m, t, o, ev] = await Promise.all([
       supabase.from('households').select('*').eq('id', hid).single(),
       supabase.from('household_members').select('*').eq('household_id', hid).order('joined_at'),
       supabase.from('tasks').select('*').eq('household_id', hid).eq('active', true).order('created_at'),
@@ -101,12 +111,14 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
         .select('*')
         .eq('household_id', hid)
         .or(`status.eq.open,completed_at.gte.${since},closed_at.gte.${since}`),
+      supabase.from('events').select('*').eq('household_id', hid).gte('event_date', eventsSince).order('event_date'),
     ]);
-    for (const r of [h, m, t, o]) if (r.error) throw r.error;
+    for (const r of [h, m, t, o, ev]) if (r.error) throw r.error;
     setHousehold(h.data as Household);
     setMembers(m.data as Member[]);
     setTasks(t.data as Task[]);
     setOccurrences(o.data as Occurrence[]);
+    setEvents(ev.data as CalendarEvent[]);
     return { household: h.data as Household, tasks: t.data as Task[], occurrences: o.data as Occurrence[] };
   }, [userId]);
 
@@ -200,6 +212,7 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
       .channel(`household:${householdId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'task_occurrences', filter: `household_id=eq.${householdId}` }, debounced)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `household_id=eq.${householdId}` }, debounced)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: `household_id=eq.${householdId}` }, debounced)
       .subscribe();
     return () => {
       clearTimeout(timer);
@@ -224,6 +237,23 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
     const me = members.find((m) => m.user_id === userId) ?? null;
     const items = enrich(occurrences, tasks);
 
+    const prepRow = (event: { id: string; event_date: string }, prep: PrepDraft) => {
+      const w = prepWindow(event.event_date, prep.offset_days, today);
+      return {
+        household_id: household!.id,
+        title: prep.title.trim(),
+        effort: prep.effort,
+        frequency: 'once' as const,
+        window_kind: 'span' as const,
+        start_date: w.start,
+        due_date: w.due,
+        default_assignee: prep.assignee,
+        remind_days_before: 0,
+        event_id: event.id,
+        event_offset_days: prep.offset_days,
+      };
+    };
+
     return {
       loading,
       error,
@@ -235,6 +265,68 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
       today,
       refresh,
       memberById: (id) => members.find((m) => m.user_id === id),
+      events,
+      eventById: (id) => (id ? events.find((e) => e.id === id) : undefined),
+
+      saveEvent: async (draft, id, prep = []) => {
+        if (!household) throw new Error('No household');
+        const row = { ...draft, title: draft.title.trim(), notes: draft.notes?.trim() || null };
+        if (id) {
+          const before = events.find((e) => e.id === id);
+          const { error: e } = await supabase.from('events').update(row).eq('id', id);
+          if (e) throw e;
+          // Date moved: move the lead-up tasks with it (claims are kept).
+          if (before && before.event_date !== draft.event_date) {
+            for (const t of tasks.filter((x) => x.event_id === id && x.event_offset_days !== null)) {
+              const w = prepWindow(draft.event_date, t.event_offset_days!, today);
+              const { error: te } = await supabase.from('tasks').update({ start_date: w.start, due_date: w.due }).eq('id', t.id);
+              if (te) throw te;
+              await supabase
+                .from('task_occurrences')
+                .update({ window_start: w.start, window_end: w.due })
+                .eq('task_id', t.id)
+                .eq('status', 'open');
+            }
+          }
+          if (prep.length) {
+            const { error: pe } = await supabase.from('tasks').insert(prep.map((x) => prepRow({ id, event_date: draft.event_date }, x)));
+            if (pe) throw pe;
+          }
+          await refresh();
+          return id;
+        }
+        const { data, error: e } = await supabase
+          .from('events')
+          .insert({ ...row, household_id: household.id })
+          .select('id')
+          .single();
+        if (e) throw e;
+        const newId = data.id as string;
+        if (prep.length) {
+          const { error: pe } = await supabase.from('tasks').insert(prep.map((x) => prepRow({ id: newId, event_date: draft.event_date }, x)));
+          if (pe) throw pe;
+        }
+        await refresh();
+        return newId;
+      },
+
+      deleteEvent: async (id) => {
+        // Stop any unfinished lead-up tasks; finished ones stay in the log.
+        const linked = tasks.filter((t) => t.event_id === id).map((t) => t.id);
+        if (linked.length) {
+          await supabase.from('tasks').update({ active: false }).in('id', linked);
+          await supabase.from('task_occurrences').delete().in('task_id', linked).eq('status', 'open');
+        }
+        const { error: e } = await supabase.from('events').delete().eq('id', id);
+        if (e) throw e;
+        await refresh();
+      },
+
+      addPrep: async (event, prep) => {
+        const { error: e } = await supabase.from('tasks').insert(prepRow(event, prep));
+        if (e) throw e;
+        await refresh();
+      },
 
       complete: (o) =>
         patchOccurrence(o.id, {
@@ -348,7 +440,7 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
         }
       },
     };
-  }, [loading, error, household, members, tasks, occurrences, today, userId, refresh, patchOccurrence, fetchAll]);
+  }, [loading, error, household, members, tasks, occurrences, events, today, userId, refresh, patchOccurrence, fetchAll]);
 
   return <HouseholdContext.Provider value={value}>{children}</HouseholdContext.Provider>;
 }

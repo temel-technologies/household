@@ -36,7 +36,27 @@ export type Task = {
   active: boolean;
   created_by: string | null;
   created_at: string;
+  /** set for lead-up tasks of a calendar event */
+  event_id: string | null;
+  event_offset_days: number | null;
 };
+
+export type CalendarEvent = {
+  id: string;
+  household_id: string;
+  title: string;
+  notes: string | null;
+  event_date: ISODate;
+  event_time: string | null; // "HH:MM"
+  assignees: string[];
+  created_by: string | null;
+  created_at: string;
+};
+
+export type EventDraft = Pick<CalendarEvent, 'title' | 'notes' | 'event_date' | 'event_time' | 'assignees'>;
+
+/** A lead-up task as entered in the event editor. */
+export type PrepDraft = { title: string; offset_days: number; effort: number; assignee: string | null };
 
 export type OccurrenceStatus = 'open' | 'done' | 'skipped' | 'missed';
 
@@ -56,4 +76,4 @@ export type Occurrence = {
   created_at: string;
 };
 
-export type TaskDraft = Omit<Task, 'id' | 'household_id' | 'created_at' | 'created_by' | 'active'>;
+export type TaskDraft = Omit<Task, 'id' | 'household_id' | 'created_at' | 'created_by' | 'active' | 'event_id' | 'event_offset_days'>;
