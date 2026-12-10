@@ -6,12 +6,12 @@ import { Text } from '@/components/ui';
 import { useFinance } from '@/providers/finance';
 import { radius, space, usePalette } from '@/theme';
 
-/** How many envelopes show before you search or tap "More". */
-const SHOW = 8;
+/** With more envelopes than this, a search box shows above them. */
+const SEARCH_AT = 8;
 
 /**
  * Envelopes as tappable chips: `suggested` ones first and highlighted, `selected` marked, then the
- * rest. With many envelopes only a few show until you search or ask for more.
+ * rest — always all of them; with many, a search box narrows the list.
  */
 export function EnvelopePicker({
   suggested = [],
@@ -20,7 +20,6 @@ export function EnvelopePicker({
   onPick,
   labelFor,
   suggestedFor,
-  showAll = false,
 }: {
   suggested?: string[];
   selected?: string | null;
@@ -30,22 +29,17 @@ export function EnvelopePicker({
   labelFor?: (name: string) => string;
   /** the category the suggestions come from, to explain the highlighted chips */
   suggestedFor?: string;
-  /** list every envelope instead of a few plus "More" */
-  showAll?: boolean;
 }) {
   const p = usePalette();
   const { envelopes } = useFinance();
   const [query, setQuery] = useState('');
-  const [all, setAll] = useState(false);
 
   const rank = (id: string) => (id === selected ? 0 : suggested.includes(id) ? 1 : 2);
-  const listed = envelopes.filter((e) => matchesEnvelope(e, query)).sort((a, b) => rank(a.id) - rank(b.id));
-  const cap = Math.max(SHOW, suggested.length + (selected ? 1 : 0));
-  const shown = query || all || showAll ? listed : listed.slice(0, cap);
+  const shown = envelopes.filter((e) => matchesEnvelope(e, query)).sort((a, b) => rank(a.id) - rank(b.id));
 
   return (
     <View style={styles.wrap}>
-      {envelopes.length > SHOW ? <EnvelopeSearch value={query} onChange={setQuery} /> : null}
+      {envelopes.length > SEARCH_AT ? <EnvelopeSearch value={query} onChange={setQuery} /> : null}
       {suggested.length && suggestedFor ? (
         <Text variant="caption" color={p.textFaint}>
           Highlighted: {suggested.length === 1 ? 'the envelope' : 'envelopes'} for {suggestedFor}
@@ -77,14 +71,7 @@ export function EnvelopePicker({
             </Pressable>
           );
         })}
-        {!query && !all && listed.length > shown.length ? (
-          <Pressable accessibilityRole="button" onPress={() => setAll(true)} style={styles.more}>
-            <Text variant="caption" color={p.accent} style={{ fontWeight: '700' }}>
-              More ({listed.length - shown.length})
-            </Text>
-          </Pressable>
-        ) : null}
-        {query && !listed.length ? (
+        {query && !shown.length ? (
           <Text variant="caption" color={p.textMuted}>
             No envelopes match “{query}”.
           </Text>
@@ -98,5 +85,4 @@ const styles = StyleSheet.create({
   wrap: { gap: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
   chip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 },
-  more: { paddingHorizontal: space.sm, paddingVertical: 6 },
 });

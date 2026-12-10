@@ -9,8 +9,8 @@ import { centsFromPercents, evenPercents, evenSplit } from '@/lib/finance/split'
 import { useFinance } from '@/providers/finance';
 import { fonts, radius, space, usePalette } from '@/theme';
 
-/** How many envelopes to list before searching. */
-const SHOW = 12;
+/** With more envelopes than this, a search box shows above them. */
+const SEARCH_AT = 8;
 
 /**
  * Pick envelopes and share an amount between them by dollars or percent. Envelopes already chosen
@@ -60,7 +60,7 @@ export function SplitPanel({
   const listed = [...envelopes]
     .filter((e) => chosen.includes(e.id) || matchesEnvelope(e, query))
     .sort((a, b) => rank(a.id) - rank(b.id));
-  const shown = query ? listed : listed.slice(0, Math.max(SHOW, chosen.length));
+  const shown = listed;
 
   return (
     <Card>
@@ -82,7 +82,7 @@ export function SplitPanel({
           />
         </View>
       </View>
-      {envelopes.length > SHOW ? <EnvelopeSearch value={query} onChange={setQuery} /> : null}
+      {envelopes.length > SEARCH_AT ? <EnvelopeSearch value={query} onChange={setQuery} /> : null}
       {shown.map((e) => {
         const on = chosen.includes(e.id);
         return (
@@ -116,11 +116,6 @@ export function SplitPanel({
           </View>
         );
       })}
-      {!query && listed.length > shown.length ? (
-        <Text variant="caption" color={p.textMuted}>
-          {listed.length - shown.length} more — search to find them.
-        </Text>
-      ) : null}
       <Text variant="label" color={remaining === 0 && chosen.length >= 2 ? p.done : p.warn}>
         {chosen.length < 2
           ? 'Pick at least two envelopes'
