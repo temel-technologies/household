@@ -44,7 +44,6 @@ export default function FinancesOverview() {
   const income = checkPayments(expectedPayments(incomeSources, `${month}-01`, endOfMonth(`${month}-01`)), incomeSources, transactions, today);
   const incomeExpected = income.reduce((s, c) => s + c.cents, 0);
   const incomeReceived = income.reduce((s, c) => s + (c.actualCents ?? 0), 0);
-  const incomeMissing = income.filter((c) => c.status === 'missing').length;
 
   const newEnvelope = () => router.push({ pathname: '/finances/envelope/[id]', params: { id: 'new' } });
   const sorted = envelopes.filter((e) => matchesEnvelope(e, query)).sort((a, b) => (envSpend.get(b.id)?.cents ?? 0) - (envSpend.get(a.id)?.cents ?? 0));
@@ -77,12 +76,8 @@ export default function FinancesOverview() {
               expected
             </Text>
           </Text>
-          <Text variant="caption" color={incomeMissing ? p.warn : p.textMuted}>
-            {incomeSources.length === 0
-              ? 'Add pay, top-ups and vests to see what’s coming'
-              : incomeMissing
-                ? `${incomeMissing} not seen yet · ${formatMoney(incomeReceived)} in`
-                : `${formatMoney(incomeReceived)} received so far`}
+          <Text variant="caption" color={p.textMuted}>
+            {incomeSources.length === 0 ? 'Add pay, top-ups and vests to see what’s coming' : `${formatMoney(incomeReceived)} received so far`}
           </Text>
         </DashCard>
         <DashCard narrow title="Accounts" cta={accounts.length ? 'Open' : 'Add'} onPress={() => router.push('/finances/accounts')}>

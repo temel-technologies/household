@@ -25,7 +25,7 @@ export default function Today() {
     return () => clearTimeout(t);
   }, [confirmClose]);
 
-  const openCount = view.mine.length + view.available.length;
+  const openCount = view.mine.length + view.mineFlexible.length + view.available.length;
 
   return (
     <Screen
@@ -80,13 +80,27 @@ export default function Today() {
         <Section
           title="My plan"
           accent={me?.color ?? p.accent}
-          subtitle="Yours for today · swipe right when done, left to skip"
+          subtitle="Due today · swipe right when done, left to skip"
           count={view.mine.length}>
           {view.mine.length ? (
             view.mine.map((o) => <TaskRow key={o.id} item={o} />)
+          ) : view.mineFlexible.length ? (
+            <Empty title="Nothing due today" body="Your other picks below have more time." />
           ) : (
             <Empty title="Nothing claimed for today" body="Tap Take on anything up for grabs below." />
           )}
+        </Section>
+      ) : null}
+
+      {view.mineFlexible.length ? (
+        <Section
+          title="Also on my plan"
+          accent={me?.color ?? p.accent}
+          subtitle="Picked for today, but not due yet"
+          count={view.mineFlexible.length}>
+          {view.mineFlexible.map((o) => (
+            <TaskRow key={o.id} item={o} />
+          ))}
         </Section>
       ) : null}
 

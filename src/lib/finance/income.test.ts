@@ -80,13 +80,26 @@ describe('checkPayments', () => {
     expect(checked.map((c) => [c.sourceId, c.date, c.status, c.txnId])).toEqual([
       ['pay', '2026-12-04', 'received', 'dec4'],
       ['vest', '2026-12-15', 'received', 'vest'],
-      ['pay', '2026-12-18', 'missing', undefined],
+      ['pay', '2026-12-18', 'past', undefined],
     ]);
   });
 
-  it('a payment a few days past is still due, a future one upcoming', () => {
+  it('a gone-by payment with no deposit is just past; a future one upcoming', () => {
     const checked = checkPayments(expectedPayments([pay], '2026-12-15', '2027-01-05'), [pay], [], '2026-12-20');
-    expect(checked.map((c) => c.status)).toEqual(['due', 'upcoming']);
+    expect(checked.map((c) => c.status)).toEqual(['past', 'upcoming']);
+  });
+
+  it('is forgiving: a few days off, a different amount, or filed as a transfer in', () => {
+    const salary = src({ id: 'amzn', name: 'Jonathon Amazon Base Salary', schedule: 'monthly', days_of_month: [3], amount_cents: 420000 });
+    const payments = expectedPayments([salary], '2026-12-01', '2026-12-31');
+    // named in the description: counts even 60% off and 5 days late
+    expect(checkPayments(payments, [salary], [{ ...deposit('a', '2026-12-08', 168000, 'chq', 'transfer'), description: 'AMAZON.COM CANADA PAYROLL' }], '2026-12-31')[0].status).toBe('received');
+    // unnamed transfer in, within half the amount
+    expect(checkPayments(payments, [salary], [{ ...deposit('b', '2026-12-02', 300000, 'chq', 'transfer'), description: 'Direct deposit' }], '2026-12-31')[0].txnId).toBe('b');
+    // a transfer between our own accounts doesn't count
+    expect(
+      checkPayments(payments, [salary], [{ ...deposit('c', '2026-12-03', 420000, 'chq', 'transfer'), description: 'Transfer in', transfer_pair_id: 'x' }], '2026-12-31')[0].status,
+    ).toBe('past');
   });
 
   it('each deposit confirms only one payment', () => {

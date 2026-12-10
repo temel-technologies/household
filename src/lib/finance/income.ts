@@ -110,33 +110,52 @@ export function expectedPayments(sources: IncomeSource[], from: ISODate, to: ISO
 }
 
 /** How many days either side of the expected date a deposit can land. */
-export const MATCH_DAYS = 4;
-/** How far the deposit's amount can be from the expected amount (vests and pay vary). */
-export const MATCH_TOLERANCE = 0.3;
+export const MATCH_DAYS = 6;
+/** How far the deposit's amount can be from the expected amount (pay, top-ups and vests vary). */
+export const MATCH_TOLERANCE = 0.5;
+/** With the employer's name in the description ("AMAZON"), a deposit can be this far off and still count. */
+const NAMED_TOLERANCE = 0.75;
 
-export type PaymentStatus = 'received' | 'due' | 'missing' | 'upcoming';
+/** Words in a source's name too general to recognise a deposit by. */
+const GENERIC = new Set(['salary', 'base', 'bonus', 'income', 'payroll', 'paycheque', 'paycheck', 'monthly', 'stock', 'vest', 'vesting', 'deposit', 'transfer', 'from', 'with']);
+
+/** Distinctive words of a source's name, e.g. "Jonathon Amazon Base Salary" → amazon, jonathon. */
+function nameWords(name: string): string[] {
+  return name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !GENERIC.has(w));
+}
+
+/** `past`: the date has gone by and no deposit was recognised — often it just hasn't been uploaded yet. */
+export type PaymentStatus = 'received' | 'upcoming' | 'past';
 export type CheckedPayment = ExpectedPayment & { status: PaymentStatus; txnId?: string; actualCents?: number };
 
 /**
- * Check expected payments against deposits. A deposit counts when it's within MATCH_DAYS of the date
- * and MATCH_TOLERANCE of the amount, and is either money into the source's own account or, with no
- * account set, income on any account. Closest matches are taken first; each deposit counts once.
- *  received  a deposit was found
- *  upcoming  the date hasn't come yet
- *  due       the date has passed but the deposit may still show up
- *  missing   more than MATCH_DAYS late and nothing found
+ * Check expected payments against deposits. A deposit counts when it's within MATCH_DAYS of the
+ * date and MATCH_TOLERANCE of the amount (more if the description names the source, like
+ * "AMAZON"), and is money into the source's own account — or, with no account set, income or an
+ * unlinked transfer in on any account. Closest matches are taken first; each deposit counts once.
  */
 export function checkPayments(payments: ExpectedPayment[], sources: IncomeSource[], txns: Txn[], today: ISODate): CheckedPayment[] {
   const byId = new Map(sources.map((s) => [s.id, s]));
+  const words = new Map(sources.map((s) => [s.id, nameWords(s.name)]));
   const candidates: { p: number; t: Txn; score: number }[] = [];
   payments.forEach((pay, p) => {
     const src = byId.get(pay.sourceId);
+    const ws = words.get(pay.sourceId) ?? [];
     for (const t of txns) {
       if (t.amount_cents <= 0) continue;
-      if (src?.account_id ? t.account_id !== src.account_id : t.kind !== 'income') continue;
+      const named = ws.some((w) => t.description.toLowerCase().includes(w));
+      const eligible = src?.account_id
+        ? t.account_id === src.account_id
+        : named || t.kind === 'income' || (t.kind === 'transfer' && !t.transfer_pair_id);
+      if (!eligible) continue;
       const gap = Math.abs(diffDays(pay.date, t.txn_date));
       const off = Math.abs(t.amount_cents - pay.cents) / pay.cents;
-      if (gap <= MATCH_DAYS && off <= MATCH_TOLERANCE) candidates.push({ p, t, score: gap + off * 10 });
+      if (gap <= MATCH_DAYS && off <= (named ? NAMED_TOLERANCE : MATCH_TOLERANCE)) {
+        candidates.push({ p, t, score: gap + off * 10 - (named ? 5 : 0) });
+      }
     }
   });
   candidates.sort((a, b) => a.score - b.score);
@@ -150,8 +169,7 @@ export function checkPayments(payments: ExpectedPayment[], sources: IncomeSource
   return payments.map((pay, p) => {
     const t = matched.get(p);
     if (t) return { ...pay, status: 'received', txnId: t.id, actualCents: t.amount_cents };
-    if (pay.date > today) return { ...pay, status: 'upcoming' };
-    return { ...pay, status: diffDays(pay.date, today) > MATCH_DAYS ? 'missing' : 'due' };
+    return { ...pay, status: pay.date > today ? 'upcoming' : 'past' };
   });
 }
 

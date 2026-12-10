@@ -33,8 +33,7 @@ export default function Income() {
   const checked = checkPayments(expectedPayments(incomeSources, start, endOfMonth(start)), incomeSources, transactions, today);
   const expected = checked.reduce((s, c) => s + c.cents, 0);
   const received = checked.reduce((s, c) => s + (c.actualCents ?? 0), 0);
-  const toCome = checked.filter((c) => c.status === 'upcoming' || c.status === 'due').reduce((s, c) => s + c.cents, 0);
-  const missing = checked.filter((c) => c.status === 'missing');
+  const toCome = checked.filter((c) => c.status === 'upcoming').reduce((s, c) => s + c.cents, 0);
   const byId = new Map(incomeSources.map((s) => [s.id, s]));
 
   const thisMonth = today.slice(0, 7);
@@ -73,7 +72,7 @@ export default function Income() {
           <View style={styles.stats}>
             <Stat label="Expected" value={formatMoney(expected)} />
             <Stat label="Received" value={formatMoney(received)} color={p.done} />
-            <Stat label="Still to come" value={formatMoney(toCome)} color={missing.length ? p.warn : undefined} />
+            <Stat label="Still to come" value={formatMoney(toCome)} />
           </View>
 
           <Section
@@ -162,10 +161,8 @@ function statusLabel(p: Palette, c: CheckedPayment): { text: string; color: stri
   switch (c.status) {
     case 'received':
       return { text: c.actualCents !== c.cents ? `received ${formatMoney(c.actualCents ?? 0)}` : 'received', color: p.done };
-    case 'due':
-      return { text: 'due — not on a statement yet', color: p.textMuted };
-    case 'missing':
-      return { text: 'not seen — check it arrived', color: p.warn };
+    case 'past':
+      return { text: '', color: p.textMuted };
     case 'upcoming':
       return { text: 'coming', color: p.textMuted };
   }
@@ -188,9 +185,11 @@ function PaymentRow({ payment, source, first }: { payment: CheckedPayment; sourc
         <Text variant="label" numberOfLines={1}>
           {source?.name ?? 'Income'}
         </Text>
-        <Text variant="caption" color={status.color} numberOfLines={1}>
-          {status.text}
-        </Text>
+        {status.text ? (
+          <Text variant="caption" color={status.color} numberOfLines={1}>
+            {status.text}
+          </Text>
+        ) : null}
       </View>
       <Text variant="label" color={payment.status === 'received' ? p.done : p.text}>
         {formatMoney(payment.cents)}
