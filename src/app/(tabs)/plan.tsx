@@ -1,30 +1,91 @@
-import { useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Avatar, Banner, EffortPips, Empty, Icon, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
+import { Decision, PlanDeck } from '@/components/plan-deck';
+import { Avatar, Button, EffortPips, Empty, Icon, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
 import { addDays, formatShort, relativeDay } from '@/lib/dates';
 import { Item, planView } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
 
-/** Evening planning: claim what you'll do tomorrow (or today). */
+/** Tasks I passed on for a given day; kept on this device so they don't come back tonight. */
+function usePasses(userId: string | undefined, date: string) {
+  const key = `plan-passes:${userId ?? 'anon'}:${date}`;
+  const [state, setState] = useState<{ key: string; ids: Set<string> }>({ key, ids: new Set() });
+
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(key).then((raw) => {
+      if (alive) setState({ key, ids: new Set(raw ? (JSON.parse(raw) as string[]) : []) });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+
+  const update = useCallback(
+    (fn: (ids: Set<string>) => void) =>
+      setState((prev) => {
+        const ids = new Set(prev.key === key ? prev.ids : []);
+        fn(ids);
+        AsyncStorage.setItem(key, JSON.stringify([...ids])).catch(() => {});
+        return { key, ids };
+      }),
+    [key],
+  );
+
+  return { passed: state.key === key ? state.ids : new Set<string>(), update };
+}
+
+/** Evening planning: swipe through what's coming up and claim what you'll do. */
 export default function Plan() {
   const p = usePalette();
-  const { items, today, me, members } = useHousehold();
+  const { items, today, me, members, plan, unplan, memberById } = useHousehold();
   const [which, setWhich] = useState<'tomorrow' | 'today'>('tomorrow');
+  const [showList, setShowList] = useState(false);
+  const [history, setHistory] = useState<{ item: Item; decision: Decision; date: string }[]>([]);
   const date = which === 'tomorrow' ? addDays(today, 1) : today;
+  const { passed, update: updatePasses } = usePasses(me?.user_id, date);
 
   const view = useMemo(() => planView(items, date), [items, date]);
 
-  // Workload split for the chosen day
-  const load = useMemo(() => {
-    const all = [...view.options, ...view.carryOver];
-    return members.map((m) => {
-      const mine = all.filter((o) => o.planned_by === m.user_id && (o.planned_for === null || o.planned_for === date));
-      return { member: m, count: mine.length, points: mine.reduce((s, o) => s + o.effort, 0) };
+  // The deck: upcoming tasks nobody has claimed and I haven't passed on — the day's tasks, then big jobs coming up.
+  // Overdue leftovers stay out of it; they live in Today's Overdue section and the full list below.
+  const cards = useMemo(
+    () => [...view.options, ...view.headsUp].filter((o) => !o.planned_by && !passed.has(o.id)),
+    [view, passed],
+  );
+  const decidedToday = history.filter((h) => h.date === date).length;
+
+  const decide = (item: Item, decision: Decision) => {
+    // a card can only be decided once per day (guards double taps / double gesture ends)
+    if (history.some((h) => h.item.id === item.id && h.date === date)) return;
+    setHistory((h) => [...h, { item, decision, date }]);
+    if (decision === 'take') plan(item, item.window_start > date ? item.window_start : date);
+    else updatePasses((ids) => ids.add(item.id));
+  };
+
+  const undo = () => {
+    const last = [...history].reverse().find((h) => h.date === date);
+    if (!last) return;
+    setHistory((h) => {
+      const i = h.lastIndexOf(last);
+      return [...h.slice(0, i), ...h.slice(i + 1)];
     });
-  }, [view, members, date]);
+    if (last.decision === 'take') unplan(last.item);
+    else updatePasses((ids) => ids.delete(last.item.id));
+  };
+
+  const all = [...view.carryOver, ...view.options, ...view.headsUp];
+  const mine = all.filter((o) => o.planned_by === me?.user_id);
+
+  // Workload split for the chosen day
+  const load = members.map((m) => {
+    const theirs = all.filter((o) => o.planned_by === m.user_id && (o.planned_for === null || o.planned_for === date));
+    return { member: m, count: theirs.length, points: theirs.reduce((s, o) => s + o.effort, 0) };
+  });
 
   return (
     <Screen header={<PageHeader eyebrow={formatShort(date)} title={`Plan ${which}`} />}>
@@ -53,30 +114,48 @@ export default function Plan() {
         ))}
       </View>
 
-      {view.headsUp.length ? (
-        <Section title="Heads up — big jobs coming">
-          {view.headsUp.map((o) => (
-            <Banner
-              key={o.id}
-              tone="warn"
-              title={o.task.title}
-              body={`${windowLabel({ start: o.window_start, end: o.window_end }, today)} · starts ${relativeDay(o.window_start, today).toLowerCase()} · effort ${o.effort}/5`}
-            />
-          ))}
-        </Section>
+      {cards.length || decidedToday ? (
+        <PlanDeck
+          cards={cards}
+          date={date}
+          today={today}
+          total={cards.length + decidedToday}
+          owner={(id) => memberById(id)}
+          onDecide={decide}
+          onUndo={undo}
+          canUndo={decidedToday > 0}
+        />
+      ) : (
+        <Empty
+          title={all.length ? 'Everything is spoken for' : 'Nothing coming up'}
+          body={all.length ? 'Every open task has someone on it.' : 'Add tasks in the Tasks tab.'}
+        />
+      )}
+
+      {!cards.length && (cards.length || decidedToday) ? (
+        <Text variant="caption" color={p.textMuted} style={styles.center}>
+          All sorted. Anything you passed on is still up for grabs for {members.find((m) => m.user_id !== me?.user_id)?.display_name ?? 'your partner'}.
+        </Text>
       ) : null}
 
-      <Section title={`Open ${which}`} count={view.options.length}>
-        {view.options.length ? (
-          view.options.map((o) => <PlanRow key={o.id} item={o} date={date} />)
+      <Section title={`Your picks for ${which}`} count={mine.length}>
+        {mine.length ? (
+          mine.map((o) => <PlanRow key={o.id} item={o} date={date} />)
         ) : (
-          <Empty title="Nothing scheduled" body="Add tasks in the Tasks tab." />
+          <Text variant="caption" color={p.textMuted}>
+            Swipe right on a card to add it here.
+          </Text>
         )}
       </Section>
 
-      {view.carryOver.length ? (
-        <Section title="Still open from before" count={view.carryOver.length}>
-          {view.carryOver.map((o) => (
+      <Button
+        kind="ghost"
+        title={showList ? 'Hide full list' : `Show all ${all.length} open tasks`}
+        onPress={() => setShowList((v) => !v)}
+      />
+      {showList ? (
+        <Section title="Everything open" count={all.length}>
+          {all.map((o) => (
             <PlanRow key={o.id} item={o} date={date} />
           ))}
         </Section>
@@ -123,6 +202,7 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
 }
 
 const styles = StyleSheet.create({
+  center: { textAlign: 'center' },
   load: { flexDirection: 'row', borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.lg },
   loadCell: { flex: 1, gap: 4 },
   loadName: { flexDirection: 'row', alignItems: 'center', gap: 6 },
