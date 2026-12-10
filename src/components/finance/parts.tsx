@@ -206,6 +206,7 @@ export function TxnRow({
   open: openProp,
   onOpenChange,
   onSorted,
+  allEnvelopes = false,
 }: {
   txn: Transaction;
   showAccount?: boolean;
@@ -215,6 +216,8 @@ export function TxnRow({
   onOpenChange?: (open: boolean) => void;
   /** called after an envelope, split or category is saved, e.g. to open the next row */
   onSorted?: () => void;
+  /** list every envelope in the picker (no "More") */
+  allEnvelopes?: boolean;
 }) {
   const p = usePalette();
   const { accountById, canEdit, setCategory, transactions, envelopeCtx, envelopeById, setTxnEnvelope, splitTxn, splitsFor, deleteTransaction } = useFinance();
@@ -363,6 +366,7 @@ export function TxnRow({
               <EnvelopePicker
                 suggested={suggested}
                 suggestedFor={txn.category}
+                showAll={allEnvelopes}
                 selected={split ? null : (current?.envelopeId ?? null)}
                 disabled={busy}
                 // picking the one its rules give (without "remember") just clears a hand pick
@@ -509,12 +513,14 @@ export function TxnList({
   showAccount = false,
   envelopeOnly = false,
   autoNext = false,
+  allEnvelopes = false,
 }: {
   txns: Transaction[];
   showAccount?: boolean;
   envelopeOnly?: boolean;
   /** one row open at a time; saving a row opens the next one */
   autoNext?: boolean;
+  allEnvelopes?: boolean;
 }) {
   const p = usePalette();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -544,6 +550,7 @@ export function TxnList({
               txn={t}
               showAccount={showAccount}
               envelopeOnly={envelopeOnly}
+              allEnvelopes={allEnvelopes}
               {...(autoNext
                 ? {
                     open: openId === t.id,

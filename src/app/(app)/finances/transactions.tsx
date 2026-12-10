@@ -74,7 +74,7 @@ export default function Transactions() {
       </View>
 
       {list.length ? (
-        <TxnList txns={list} showAccount autoNext />
+        <TxnList txns={list} showAccount autoNext allEnvelopes />
       ) : (
         <Text color={p.textMuted}>{show === 'unsorted' ? 'Nothing to sort here — every transaction is in an envelope.' : 'No transactions match.'}</Text>
       )}

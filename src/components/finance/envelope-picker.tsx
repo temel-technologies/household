@@ -20,6 +20,7 @@ export function EnvelopePicker({
   onPick,
   labelFor,
   suggestedFor,
+  showAll = false,
 }: {
   suggested?: string[];
   selected?: string | null;
@@ -29,6 +30,8 @@ export function EnvelopePicker({
   labelFor?: (name: string) => string;
   /** the category the suggestions come from, to explain the highlighted chips */
   suggestedFor?: string;
+  /** list every envelope instead of a few plus "More" */
+  showAll?: boolean;
 }) {
   const p = usePalette();
   const { envelopes } = useFinance();
@@ -38,7 +41,7 @@ export function EnvelopePicker({
   const rank = (id: string) => (id === selected ? 0 : suggested.includes(id) ? 1 : 2);
   const listed = envelopes.filter((e) => matchesEnvelope(e, query)).sort((a, b) => rank(a.id) - rank(b.id));
   const cap = Math.max(SHOW, suggested.length + (selected ? 1 : 0));
-  const shown = query || all ? listed : listed.slice(0, cap);
+  const shown = query || all || showAll ? listed : listed.slice(0, cap);
 
   return (
     <View style={styles.wrap}>
