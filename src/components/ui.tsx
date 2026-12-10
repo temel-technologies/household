@@ -1,4 +1,5 @@
 import { SymbolView } from 'expo-symbols';
+import { createContext, useContext } from 'react';
 import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -53,6 +54,9 @@ const textStyles = StyleSheet.create({
   mono: { fontFamily: fonts.mono, fontSize: 13 },
 });
 
+/** True inside the app shell, which already handles the top safe area. */
+export const InShell = createContext(false);
+
 /** Scrollable, centred page with a max width so it reads well on desktop web. */
 export function Screen({
   children,
@@ -61,8 +65,9 @@ export function Screen({
 }: PropsWithChildren<{ header?: ReactNode; scroll?: boolean }>) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const inShell = useContext(InShell);
   const inner = (
-    <View style={[styles.screenInner, { paddingTop: insets.top + space.lg }]}>
+    <View style={[styles.screenInner, { paddingTop: (inShell ? 0 : insets.top) + space.xl }]}>
       {header}
       {children}
     </View>
@@ -416,7 +421,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { flexGrow: 1, alignItems: 'center' },
-  screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 120, gap: space.xl },
+  screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 64, gap: space.xl },
   pageHeader: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
   section: { gap: space.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },
