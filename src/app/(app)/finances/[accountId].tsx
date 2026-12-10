@@ -2,27 +2,23 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { CsvPicker } from '@/components/finance/file-picker';
 import { ACCOUNT_KIND_LABEL, CategoryBars, OwnerBadge, TxnList } from '@/components/finance/parts';
-import { Banner, Button, Card, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
+import { StatementUploader } from '@/components/finance/statement-uploader';
+import { Button, Card, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
 import { categoryBreakdown, formatMoney, totals } from '@/lib/finance/analysis';
 import { backTo } from '@/lib/navigation';
-import { ImportPreview, useFinance } from '@/providers/finance';
+import { useFinance } from '@/providers/finance';
 import { radius, space, usePalette } from '@/theme';
 
 export default function AccountPage() {
   const p = usePalette();
   const { accountId } = useLocalSearchParams<{ accountId: string }>();
-  const { loading, accountById, statements, transactions, canEdit, previewImport, importStatement, deleteStatement } = useFinance();
+  const { loading, accountById, statements, transactions, canEdit, deleteStatement } = useFinance();
   const account = accountById(accountId);
 
   const [statementId, setStatementId] = useState<string | 'all'>('all');
   const [category, setCategory] = useState<string | null>(null);
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!account) {
@@ -66,76 +62,7 @@ export default function AccountPage() {
         ) : null}
       </View>
 
-      {editable ? (
-        <Card>
-          <Text variant="label">Upload a statement</Text>
-          <Text variant="caption" color={p.textMuted}>
-            CSV export from your bank or card. Transactions already imported are skipped, so overlapping statements are fine.
-          </Text>
-          {preview ? (
-            <View style={styles.preview}>
-              <Text variant="label">
-                {preview.filename} · {preview.parsed.format === 'bank' ? 'bank statement' : 'credit card statement'}
-              </Text>
-              <Text variant="caption" color={p.textMuted}>
-                {formatShort(preview.parsed.period_start)} – {formatShort(preview.parsed.period_end)} · {preview.parsed.rows.length} transactions
-                {preview.duplicates ? ` (${preview.duplicates} already imported)` : ''}
-                {preview.parsed.skipped.length ? ` · ${preview.parsed.skipped.length} lines skipped` : ''}
-              </Text>
-              {preview.parsed.format === 'bank' && account.kind === 'credit_card' ? (
-                <Banner tone="warn" title="This looks like a bank statement" body="This account is set up as a credit card. Check you picked the right file or account." />
-              ) : null}
-              {preview.parsed.format === 'credit_card' && account.kind !== 'credit_card' ? (
-                <Banner tone="warn" title="This looks like a credit card statement" body="This account isn’t a credit card, so amounts may be read the wrong way round." />
-              ) : null}
-              <View style={styles.row}>
-                <Button kind="ghost" title="Cancel" onPress={() => setPreview(null)} />
-                <Button
-                  title={
-                    preview.parsed.rows.length - preview.duplicates > 0
-                      ? `Import ${preview.parsed.rows.length - preview.duplicates} transactions`
-                      : 'Nothing new to import'
-                  }
-                  disabled={preview.parsed.rows.length - preview.duplicates <= 0}
-                  loading={busy}
-                  onPress={async () => {
-                    setBusy(true);
-                    setImportError(null);
-                    try {
-                      const r = await importStatement(account, preview);
-                      setResult(
-                        r.added
-                          ? `Imported ${r.added} transaction${r.added === 1 ? '' : 's'}${r.paired ? ` and matched ${r.paired} transfer${r.paired === 1 ? '' : 's'} between your accounts` : ''}.`
-                          : 'Nothing new — every transaction in this file was already imported.',
-                      );
-                      setPreview(null);
-                      setStatementId('all');
-                    } catch (e) {
-                      setImportError(e instanceof Error ? e.message : String(e));
-                    }
-                    setBusy(false);
-                  }}
-                />
-              </View>
-            </View>
-          ) : (
-            <CsvPicker
-              label="Choose CSV file"
-              onFile={(text, filename) => {
-                setResult(null);
-                setImportError(null);
-                try {
-                  setPreview(previewImport(account, text, filename));
-                } catch (e) {
-                  setImportError(e instanceof Error ? e.message : String(e));
-                }
-              }}
-            />
-          )}
-          {importError ? <Banner tone="error" title="Couldn't import" body={importError} /> : null}
-          {result ? <Banner title={result} /> : null}
-        </Card>
-      ) : null}
+      {editable ? <StatementUploader account={account} onImported={() => setStatementId('all')} /> : null}
 
       {mine.length ? (
         <Section title="Statements" count={mine.length}>
