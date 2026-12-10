@@ -14,9 +14,11 @@ type Section = {
   label: string;
   icon: SymbolName;
   /** Where the section lives; placeholders have none. */
-  href?: '/' | '/calendar' | '/settings';
+  href?: '/' | '/calendar' | '/finances' | '/settings';
   /** Paths that belong to this section, for highlighting. */
   paths?: string[];
+  /** Any path under this prefix also belongs to the section. */
+  prefix?: string;
 };
 
 /** Modules of the household app. Entries without an href are placeholders. */
@@ -35,7 +37,14 @@ export const SECTIONS: Section[] = [
     href: '/calendar',
     paths: ['/calendar'],
   },
-  { key: 'finances', label: 'Finances', icon: { ios: 'creditcard', android: 'account_balance_wallet', web: 'account_balance_wallet' } },
+  {
+    key: 'finances',
+    label: 'Finances',
+    icon: { ios: 'creditcard', android: 'account_balance_wallet', web: 'account_balance_wallet' },
+    href: '/finances',
+    paths: ['/finances'],
+    prefix: '/finances',
+  },
 ];
 
 const SETTINGS: Section = {
@@ -46,8 +55,12 @@ const SETTINGS: Section = {
   paths: ['/settings'],
 };
 
+function inSection(s: Section, pathname: string): boolean {
+  return !!s.paths?.includes(pathname) || (!!s.prefix && pathname.startsWith(s.prefix));
+}
+
 export function sectionForPath(pathname: string): Section | undefined {
-  return [...SECTIONS, SETTINGS].find((s) => s.paths?.includes(pathname));
+  return [...SECTIONS, SETTINGS].find((s) => inSection(s, pathname));
 }
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -68,7 +81,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <View style={styles.nav}>
         {SECTIONS.map((s) => (
-          <NavItem key={s.key} section={s} active={!!s.paths?.includes(pathname)} onNavigate={onNavigate} />
+          <NavItem key={s.key} section={s} active={inSection(s, pathname)} onNavigate={onNavigate} />
         ))}
       </View>
 
