@@ -2,9 +2,12 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { EnvelopeRow } from '@/components/finance/envelope-row';
+import { ToSortBanner } from '@/components/finance/to-sort';
 import { AccountCard, AccountLink, CategoryBars, TxnList } from '@/components/finance/parts';
 import { Banner, Button, Card, Empty, Icon, Loading, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
 import { categoryBreakdown, formatMoney, monthLabel, monthsWithData, totals, transferFlows } from '@/lib/finance/analysis';
+import { envelopeSpending } from '@/lib/finance/envelopes';
 import { useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
@@ -14,7 +17,7 @@ type Scope = 'all' | 'shared' | 'mine' | 'partner';
 export default function FinancesOverview() {
   const p = usePalette();
   const { today, me, members } = useHousehold();
-  const { loading, error, accounts, transactions } = useFinance();
+  const { loading, error, accounts, transactions, envelopes, envelopeCtx, pendingTxns } = useFinance();
   const partner = members.find((m) => m.user_id !== me?.user_id);
 
   const months = monthsWithData(transactions);
@@ -34,6 +37,8 @@ export default function FinancesOverview() {
   const breakdown = categoryBreakdown(txns);
   const sums = totals(txns);
   // flows use every visible account so a transfer's other side resolves even outside the scope
+  // envelopes use every visible account so card charges and direct spending both count
+  const envSpend = envelopeSpending([...monthTxns, ...pendingTxns.filter((t) => t.txn_date.startsWith(month))], envelopeCtx);
   const flows = transferFlows(monthTxns).filter((f) => (f.from && scopeIds.has(f.from)) || (f.to && scopeIds.has(f.to)));
 
   const idx = months.indexOf(month);
@@ -55,6 +60,7 @@ export default function FinancesOverview() {
         />
       }>
       {error ? <Banner tone="error" title="Couldn't load finances" body={error} /> : null}
+      <ToSortBanner />
 
       {accounts.length === 0 ? (
         <>
@@ -98,6 +104,35 @@ export default function FinancesOverview() {
                 Tap a category to see its transactions.
               </Text>
             ) : null}
+          </Card>
+
+          <Card>
+            <View style={styles.cardHead}>
+              <Text variant="heading" color={p.textMuted} style={styles.flex}>
+                Envelopes
+              </Text>
+              {envelopes.length ? <Button small kind="secondary" title="Log purchase" onPress={() => router.push('/finances/log')} /> : null}
+              <Button small kind="ghost" title={envelopes.length ? 'All envelopes' : 'Set up envelopes'} onPress={() => router.push('/finances/envelopes')} />
+            </View>
+            {envelopes.length ? (
+              <>
+                {[...envelopes]
+                  .sort((a, b) => (envSpend.get(b.id)?.cents ?? 0) - (envSpend.get(a.id)?.cents ?? 0))
+                  .map((e) => (
+                    <EnvelopeRow key={e.id} envelope={e} spend={envSpend.get(e.id)} />
+                  ))}
+                {envSpend.get(null) ? (
+                  <Text variant="caption" color={p.warn} style={{ fontWeight: '600' }}>
+                    {formatMoney(envSpend.get(null)!.cents)} not in an envelope yet
+                  </Text>
+                ) : null}
+              </>
+            ) : (
+              <Text variant="caption" color={p.textMuted}>
+                Envelopes (Gas, Parking, Insurance, Groceries…) show what each pot spent this month against its budget, and split your credit card bill
+                by the account that pays for each.
+              </Text>
+            )}
           </Card>
 
           <Card>
@@ -204,6 +239,7 @@ const styles = StyleSheet.create({
   navButton: { width: 32, height: 32, borderRadius: radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   stat: { flex: 1, minWidth: 150, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: 2 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   accounts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
 });

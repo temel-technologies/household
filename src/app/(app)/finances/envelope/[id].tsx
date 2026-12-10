@@ -1,0 +1,189 @@
+import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+
+import { ACCOUNT_KIND_LABEL } from '@/components/finance/parts';
+import { Banner, Button, Card, ChipGroup, Field, FormRow, Icon, PageHeader, Screen, Text } from '@/components/ui';
+import { toCents } from '@/lib/finance/statement';
+import { CATEGORIES, categoryColor, NON_SPEND_CATEGORIES } from '@/lib/finance/categories';
+import { backTo } from '@/lib/navigation';
+import { useFinance } from '@/providers/finance';
+import { radius, space, usePalette } from '@/theme';
+
+/** Create or edit an envelope: name, purpose, monthly budget, the account(s) behind it and its categories. */
+export default function EnvelopeEditor() {
+  const p = usePalette();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { accounts, envelopes, envelopeLinks, fundRules, saveEnvelope, deleteEnvelope, envelopeById } = useFinance();
+  const existing = envelopes.find((e) => e.id === id);
+  const links = existing ? envelopeLinks.filter((l) => l.envelope_id === existing.id) : [];
+
+  const [name, setName] = useState(existing?.name ?? '');
+  const [purpose, setPurpose] = useState(existing?.purpose ?? '');
+  const [budget, setBudget] = useState(existing?.monthly_budget_cents != null ? (existing.monthly_budget_cents / 100).toFixed(2) : '');
+  const [accountIds, setAccountIds] = useState<string[]>(links.map((l) => l.account_id));
+  const [primary, setPrimary] = useState<string>(links.find((l) => l.is_primary)?.account_id ?? links[0]?.account_id ?? '');
+  const [categories, setCategories] = useState<string[]>(
+    existing ? fundRules.filter((r) => r.rule_type === 'category' && r.envelope_id === existing.id).map((r) => r.pattern) : [],
+  );
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const bankAccounts = accounts.filter((a) => a.kind !== 'credit_card');
+  const budgetCents = budget.trim() === '' ? null : toCents(budget);
+  const valid = name.trim().length > 0 && (budget.trim() === '' || (budgetCents !== null && budgetCents >= 0));
+
+  const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await saveEnvelope(
+        { name, purpose: purpose || null, monthly_budget_cents: budgetCents, accountIds, primaryAccountId: primary || null, categories },
+        existing?.id,
+      );
+      backTo('/finances/envelopes');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Screen
+      header={
+        <PageHeader
+          eyebrow={existing ? 'Edit envelope' : 'New envelope'}
+          title={name.trim() || 'Untitled'}
+          back={{ label: 'Envelopes', onPress: () => backTo('/finances/envelopes') }}
+        />
+      }>
+      <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Gas, Parking, Car insurance, Dates" autoFocus={!existing} />
+      <Field label="What it's for (optional)" value={purpose} onChangeText={setPurpose} placeholder="e.g. Fuel for both cars" multiline />
+      <Field
+        label="Monthly budget (optional)"
+        value={budget}
+        onChangeText={setBudget}
+        placeholder="e.g. 250"
+        keyboardType="decimal-pad"
+        hint="Used to show whether you’re over or under each month."
+      />
+
+      <Card>
+        <FormRow
+          label="Accounts behind this envelope"
+          hint="Usually one. Pick more if the money lives in several accounts — e.g. an old and a new Dates account.">
+          {bankAccounts.length ? (
+            <MultiChips
+              options={bankAccounts.map((a) => ({ value: a.id, label: `${a.name} · ${ACCOUNT_KIND_LABEL[a.kind]}` }))}
+              values={accountIds}
+              onToggle={(v) => {
+                const next = toggle(accountIds, v);
+                setAccountIds(next);
+                if (!next.includes(primary)) setPrimary(next[0] ?? '');
+              }}
+            />
+          ) : (
+            <Text variant="caption" color={p.textMuted}>
+              Add your chequing and savings accounts first.
+            </Text>
+          )}
+        </FormRow>
+        {accountIds.length > 1 ? (
+          <FormRow label="Paid from today" hint="When a statement is split, this envelope’s share comes from here.">
+            <ChipGroup
+              value={primary}
+              onChange={setPrimary}
+              options={accountIds.map((aid) => ({ value: aid, label: accounts.find((a) => a.id === aid)?.name ?? '?' }))}
+            />
+          </FormRow>
+        ) : null}
+      </Card>
+
+      <Card>
+        <FormRow
+          label="Categories that go in this envelope"
+          hint="Anything in these categories lands here automatically. A category can only be in one envelope — picking it here moves it.">
+          <MultiChips
+            options={CATEGORIES.filter((c) => !NON_SPEND_CATEGORIES.has(c)).map((c) => {
+              const elsewhere = fundRules.find((r) => r.rule_type === 'category' && r.pattern === c && r.envelope_id !== existing?.id);
+              return { value: c, label: elsewhere ? `${c} (in ${envelopeById(elsewhere.envelope_id)?.name ?? '?'})` : c, color: categoryColor(c) };
+            })}
+            values={categories}
+            onToggle={(v) => setCategories(toggle(categories, v))}
+          />
+        </FormRow>
+        <Text variant="caption" color={p.textFaint}>
+          For one merchant inside a category (parking inside Gas & Transport), tap one of its transactions → Envelope → “Always for this merchant”.
+        </Text>
+      </Card>
+
+      {error ? <Banner tone="error" title="Couldn't save" body={error} /> : null}
+      <Button title={existing ? 'Save envelope' : 'Create envelope'} onPress={save} disabled={!valid} loading={busy} />
+
+      {existing ? (
+        <Button
+          kind="danger"
+          title={confirmDelete ? 'Tap again: transactions go back to “no envelope”' : 'Delete envelope'}
+          onPress={async () => {
+            if (!confirmDelete) return setConfirmDelete(true);
+            await deleteEnvelope(existing.id);
+            backTo('/finances/envelopes');
+          }}
+        />
+      ) : null}
+    </Screen>
+  );
+}
+
+function MultiChips({
+  options,
+  values,
+  onToggle,
+}: {
+  options: { value: string; label: string; color?: string }[];
+  values: string[];
+  onToggle: (value: string) => void;
+}) {
+  const p = usePalette();
+  return (
+    <View style={styles.chips}>
+      {options.map((o) => {
+        const on = values.includes(o.value);
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            onPress={() => onToggle(o.value)}
+            style={[styles.chip, { borderColor: on ? p.accent : p.border, backgroundColor: on ? p.accentSoft : p.surface }]}>
+            {on ? (
+              <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={12} color={p.accent} />
+            ) : o.color ? (
+              <View style={[styles.dot, { backgroundColor: o.color }]} />
+            ) : null}
+            <Text variant="caption" color={on ? p.accent : p.text} style={{ fontWeight: '600' }}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+});

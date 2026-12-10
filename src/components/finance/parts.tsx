@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Avatar, Button, ChipGroup, Icon, Text, ToggleRow } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
-import { formatMoney } from '@/lib/finance/analysis';
+import { formatMoney, isSpending } from '@/lib/finance/analysis';
+import { resolveEnvelope } from '@/lib/finance/envelopes';
 import { CATEGORIES, categoryColor, merchantKey } from '@/lib/finance/categories';
 import { FinanceAccount, Transaction, useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
@@ -121,6 +122,12 @@ export function AccountCard({ account, inCents, outCents }: { account: FinanceAc
         {account.institution ? ` · ${account.institution}` : ''}
         {latest ? ` · last statement to ${formatShort(latest.period_end)}` : ' · no statements yet'}
       </Text>
+      {account.purpose ? (
+        <Text variant="caption" color={p.text} numberOfLines={2}>
+          {account.purpose}
+        </Text>
+      ) : null}
+      <BacksEnvelopes account={account} />
       <View style={styles.inOut}>
         <Text variant="caption" color={p.done} style={{ fontWeight: '700' }}>
           In {formatMoney(inCents)}
@@ -148,15 +155,38 @@ export function AccountLink({ account, variant = 'caption' }: { account: Finance
   );
 }
 
+/** "Backs: Gas, Parking, Insurance" for an account behind one or more envelopes. */
+export function BacksEnvelopes({ account }: { account: FinanceAccount }) {
+  const p = usePalette();
+  const { envelopes, envelopeLinks } = useFinance();
+  const names = envelopeLinks
+    .filter((l) => l.account_id === account.id)
+    .map((l) => envelopes.find((e) => e.id === l.envelope_id)?.name)
+    .filter(Boolean);
+  if (!names.length) return null;
+  return (
+    <Text variant="caption" color={p.textMuted} numberOfLines={2}>
+      Envelopes: <Text variant="caption" color={p.text} style={{ fontWeight: '600' }}>{names.join(', ')}</Text>
+    </Text>
+  );
+}
+
 /** One transaction; tap to change its category (optionally for every purchase from that merchant). */
 export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAccount?: boolean }) {
   const p = usePalette();
-  const { accountById, canEdit, setCategory, transactions } = useFinance();
+  const { accountById, canEdit, setCategory, transactions, envelopes, envelopeCtx, envelopeById, setTxnEnvelope, splitsFor } = useFinance();
   const [open, setOpen] = useState(false);
   const [category, setCat] = useState(txn.category);
   const [always, setAlways] = useState(false);
+  const [envelope, setEnvelope] = useState<string>(txn.envelope_id ?? '');
+  const [alwaysEnvelope, setAlwaysEnvelope] = useState(false);
   const [busy, setBusy] = useState(false);
   const account = accountById(txn.account_id);
+  // spending (on a card or straight from an account) belongs to an envelope
+  const spending = isSpending(txn);
+  const current = spending ? resolveEnvelope(txn, envelopeCtx) : null;
+  const inEnvelope = envelopeById(current?.envelopeId);
+  const byRules = spending ? envelopeById(resolveEnvelope({ ...txn, category, envelope_id: null }, envelopeCtx).envelopeId) : undefined;
   const editable = account ? canEdit(account) : false;
   const pair = txn.transfer_pair_id ? transactions.find((t) => t.id === txn.transfer_pair_id) : undefined;
   const pairAccount = accountById(pair?.account_id);
@@ -169,6 +199,15 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
     else detail.push(txn.amount_cents < 0 ? 'to an account not uploaded' : 'from an account not uploaded');
   }
   if (txn.kind === 'refund') detail.push('refund');
+  const split = splitsFor(txn.id);
+  if (spending)
+    detail.push(
+      split
+        ? `✉ ${split.map((x) => `${envelopeById(x.envelopeId)?.name ?? '?'} ${formatMoney(x.cents)}`).join(' + ')}`
+        : inEnvelope
+          ? `✉ ${inEnvelope.name}`
+          : 'no envelope',
+    );
 
   return (
     <View style={[styles.txn, { borderBottomColor: p.border }]}>
@@ -216,15 +255,44 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
             value={always}
             onChange={setAlways}
           />
+          {spending ? (
+            <View style={styles.fundBox}>
+              <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+                Envelope
+              </Text>
+              <ChipGroup
+                value={envelope}
+                onChange={setEnvelope}
+                options={[
+                  { value: '', label: byRules ? `Automatic (${byRules.name})` : 'Automatic (none)' },
+                  ...envelopes.map((e) => ({ value: e.id, label: e.name })),
+                ]}
+              />
+              {envelope ? (
+                <ToggleRow
+                  label={`Always for ${merchantKey(txn.description)}`}
+                  hint="Every transaction from this merchant goes in this envelope."
+                  value={alwaysEnvelope}
+                  onChange={setAlwaysEnvelope}
+                />
+              ) : null}
+              {current?.source === 'merchant' && !envelope ? (
+                <Text variant="caption" color={p.textFaint}>
+                  A merchant rule decides this one. Manage rules on the Envelopes page.
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           <View style={styles.editorActions}>
             <Button kind="ghost" title="Cancel" onPress={() => setOpen(false)} />
             <Button
               title="Save"
               loading={busy}
-              disabled={category === txn.category && !always}
+              disabled={category === txn.category && !always && envelope === (txn.envelope_id ?? '') && !alwaysEnvelope}
               onPress={async () => {
                 setBusy(true);
-                await setCategory(txn, category, always);
+                if (category !== txn.category || always) await setCategory(txn, category, always);
+                if (envelope !== (txn.envelope_id ?? '') || alwaysEnvelope) await setTxnEnvelope(txn, envelope || null, alwaysEnvelope);
                 setBusy(false);
                 setOpen(false);
               }}
@@ -296,5 +364,6 @@ const styles = StyleSheet.create({
   catChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
   editor: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.md },
   link: { fontWeight: '700', textDecorationLine: 'underline' },
+  fundBox: { gap: space.sm },
   editorActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
 });

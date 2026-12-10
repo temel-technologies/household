@@ -2,6 +2,8 @@ import { createContext, PropsWithChildren, useCallback, useContext, useEffect, u
 
 import { findTransferPairs, Txn } from '@/lib/finance/analysis';
 import { CategoryRule, merchantKey } from '@/lib/finance/categories';
+import { Envelope, EnvelopeAccount, EnvelopeContext, EnvTxn, FundRule, SplitPart } from '@/lib/finance/envelopes';
+import { matchPending, Pending, pendingAsTxns } from '@/lib/finance/pending';
 import { AccountKind, ParsedStatement, parseStatement, TxnKind } from '@/lib/finance/statement';
 import { supabase } from '@/lib/supabase';
 import { useHousehold } from '@/providers/household';
@@ -20,9 +22,14 @@ export type FinanceAccount = {
   currency: string;
   created_by: string | null;
   created_at: string;
+  /** what the account is for, e.g. "Transportation: gas, parking, insurance" */
+  purpose: string | null;
 };
 
-export type AccountDraft = Pick<FinanceAccount, 'name' | 'kind' | 'institution' | 'owner_id' | 'visible_to_household'>;
+export type AccountDraft = Pick<
+  FinanceAccount,
+  'name' | 'kind' | 'institution' | 'owner_id' | 'visible_to_household' | 'purpose'
+>;
 
 export type Statement = {
   id: string;
@@ -41,6 +48,17 @@ export type Transaction = Txn & {
   currency: string;
   raw_type: string | null;
   note: string | null;
+  /** put in a different envelope than its rules say */
+  envelope_id: string | null;
+};
+
+export type EnvelopeDraft = {
+  name: string;
+  purpose: string | null;
+  monthly_budget_cents: number | null;
+  accountIds: string[];
+  primaryAccountId: string | null;
+  categories: string[];
 };
 
 export type ImportPreview = { parsed: ParsedStatement; duplicates: number; filename: string };
@@ -52,6 +70,35 @@ type FinanceState = {
   statements: Statement[];
   transactions: Transaction[];
   rules: CategoryRule[];
+  envelopes: Envelope[];
+  envelopeLinks: EnvelopeAccount[];
+  fundRules: FundRule[];
+  /** everything needed to put a transaction in its envelope */
+  envelopeCtx: EnvelopeContext;
+  envelopeById: (id: string | null | undefined) => Envelope | undefined;
+  /** create or update an envelope with its accounts (one primary) and the categories that go in it */
+  saveEnvelope: (draft: EnvelopeDraft, id?: string) => Promise<string>;
+  deleteEnvelope: (id: string) => Promise<void>;
+  /** point a category or merchant at an envelope (null removes the rule) */
+  setFundRule: (ruleType: FundRule['rule_type'], pattern: string, envelopeId: string | null) => Promise<void>;
+  /** purchases logged at the till that aren't matched to a statement yet (plus recent history) */
+  pending: Pending[];
+  /** open pending purchases shaped as transactions, for envelope maths */
+  pendingTxns: EnvTxn[];
+  /** log a purchase now; pass `split` to share it across envelopes. Returns the new id (for undo). */
+  logPurchase: (
+    p: { amount_cents: number; merchant: string | null; envelope_id: string | null; account_id: string | null; purchase_date: string },
+    split?: SplitPart[],
+  ) => Promise<string>;
+  /** put a "do later" purchase in an envelope, or split it */
+  sortPending: (id: string, envelopeId: string | null, split?: SplitPart[]) => Promise<void>;
+  /** undo a purchase logged by mistake */
+  deletePending: (id: string) => Promise<void>;
+  dismissPending: (id: string) => Promise<void>;
+  /** split parts of a pending purchase ("pending:<id>") or a transaction (its id) */
+  splitsFor: (key: string) => SplitPart[] | undefined;
+  /** put one transaction in an envelope (null = back to the rules); optionally every one from that merchant */
+  setTxnEnvelope: (t: Transaction, envelopeId: string | null, alwaysForMerchant: boolean) => Promise<void>;
   accountById: (id: string | null | undefined) => FinanceAccount | undefined;
   canEdit: (a: FinanceAccount) => boolean;
   refresh: () => Promise<void>;
@@ -81,42 +128,111 @@ export function FinanceProvider({ children }: PropsWithChildren) {
   const [statements, setStatements] = useState<Statement[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [rules, setRules] = useState<CategoryRule[]>([]);
+  const [fundRules, setFundRules] = useState<FundRule[]>([]);
+  const [envelopes, setEnvelopes] = useState<Envelope[]>([]);
+  const [envelopeLinks, setEnvelopeLinks] = useState<EnvelopeAccount[]>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [splitRows, setSplitRows] = useState<{ pending_id: string | null; txn_id: string | null; envelope_id: string; amount_cents: number }[]>([]);
 
   const fetchAll = useCallback(async () => {
-    if (!hid) return { accounts: [], transactions: [] as Transaction[] };
+    if (!hid) return { accounts: [], transactions: [] as Transaction[], pending: [] as Pending[], splits: [] as { pending_id: string | null; txn_id: string | null; envelope_id: string; amount_cents: number }[] };
     const since = new Date();
     since.setMonth(since.getMonth() - HISTORY_MONTHS);
-    const [a, s, t, r] = await Promise.all([
+    const [a, s, t, r, fr, en, el, pe, sp] = await Promise.all([
       supabase.from('finance_accounts').select('*').eq('household_id', hid).order('created_at'),
       supabase.from('finance_statements').select('*').eq('household_id', hid).order('period_start', { ascending: false }),
       supabase
         .from('finance_transactions')
-        .select('id,account_id,statement_id,txn_date,posted_date,description,amount_cents,balance_cents,currency,raw_type,kind,category,transfer_pair_id,note')
+        .select('id,account_id,statement_id,txn_date,posted_date,description,amount_cents,balance_cents,currency,raw_type,kind,category,transfer_pair_id,note,envelope_id')
         .eq('household_id', hid)
         .gte('txn_date', since.toISOString().slice(0, 10))
         .order('txn_date', { ascending: false })
         .limit(10000),
       supabase.from('finance_category_rules').select('pattern,category').eq('household_id', hid),
+      supabase.from('finance_fund_rules').select('rule_type,pattern,envelope_id').eq('household_id', hid),
+      supabase.from('finance_envelopes').select('id,name,purpose,monthly_budget_cents').eq('household_id', hid).order('name'),
+      supabase.from('finance_envelope_accounts').select('envelope_id,account_id,is_primary'),
+      supabase
+        .from('finance_pending')
+        .select('id,envelope_id,account_id,amount_cents,merchant,purchase_date,logged_by,matched_txn_id,dismissed,created_at')
+        .eq('household_id', hid)
+        .gte('purchase_date', since.toISOString().slice(0, 10))
+        .order('created_at', { ascending: false }),
+      supabase.from('finance_splits').select('pending_id,txn_id,envelope_id,amount_cents').eq('household_id', hid),
     ]);
-    for (const x of [a, s, t, r]) if (x.error) throw x.error;
+    for (const x of [a, s, t, r, fr, en, el, pe, sp]) if (x.error) throw x.error;
     const txns = (t.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents), balance_cents: x.balance_cents === null ? null : Number(x.balance_cents) })) as Transaction[];
     setAccounts(a.data as FinanceAccount[]);
     setStatements(s.data as Statement[]);
     setTransactions(txns);
     setRules(r.data as CategoryRule[]);
-    return { accounts: a.data as FinanceAccount[], transactions: txns };
+    setFundRules(fr.data as FundRule[]);
+    setEnvelopes(
+      (en.data ?? []).map((x) => ({ ...x, monthly_budget_cents: x.monthly_budget_cents === null ? null : Number(x.monthly_budget_cents) })) as Envelope[],
+    );
+    setEnvelopeLinks(el.data as EnvelopeAccount[]);
+    const pendingRows = (pe.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents) })) as Pending[];
+    setPending(pendingRows);
+    const splitData = (sp.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents) }));
+    setSplitRows(splitData);
+    return { accounts: a.data as FinanceAccount[], transactions: txns, pending: pendingRows, splits: splitData };
+  }, [hid]);
+
+  /**
+   * Match open pending purchases to imported card charges. The charge takes the envelope chosen
+   * at the till (unless it already has one), and the pending entry stops counting.
+   */
+  const reconcilePending = useCallback(async (snap: { transactions: Transaction[]; pending: Pending[]; splits: { pending_id: string | null; envelope_id: string; amount_cents: number }[] }) => {
+    const claimed = new Set(snap.pending.map((p) => p.matched_txn_id).filter(Boolean) as string[]);
+    const pairs = matchPending(snap.pending, snap.transactions, claimed);
+    for (const [pid, tid] of pairs) {
+      const { error: e } = await supabase.from('finance_pending').update({ matched_txn_id: tid }).eq('id', pid);
+      if (e) throw e;
+      const p = snap.pending.find((x) => x.id === pid);
+      const t = snap.transactions.find((x) => x.id === tid);
+      // a split logged at the till carries over to the real charge
+      const parts = snap.splits.filter((x) => x.pending_id === pid);
+      if (parts.length && t) {
+        await supabase
+          .from('finance_splits')
+          .insert(parts.map((x) => ({ household_id: hid, txn_id: tid, envelope_id: x.envelope_id, amount_cents: x.amount_cents })));
+      }
+      if (p?.envelope_id && t && !t.envelope_id) {
+        // may be refused on a partner's account we can only see; the match itself still counts
+        await supabase.from('finance_transactions').update({ envelope_id: p.envelope_id }).eq('id', tid);
+      }
+    }
+    return pairs.length;
   }, [hid]);
 
   const refresh = useCallback(async () => {
     try {
-      await fetchAll();
+      const snap = await fetchAll();
+      if (await reconcilePending(snap)) await fetchAll();
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [fetchAll]);
+  }, [fetchAll, reconcilePending]);
+
+  // partners' purchases logged at the till show up live
+  useEffect(() => {
+    if (!hid) return;
+    const channel = supabase
+      .channel(`finance-pending:${hid}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'finance_pending', filter: `household_id=eq.${hid}` }, () => {
+        fetchAll().catch(() => {});
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'finance_splits', filter: `household_id=eq.${hid}` }, () => {
+        fetchAll().catch(() => {});
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [hid, fetchAll]);
 
   useEffect(() => {
     if (!hid) return;
@@ -136,6 +252,11 @@ export function FinanceProvider({ children }: PropsWithChildren) {
   }, []);
 
   const value = useMemo<FinanceState>(() => {
+    const splitMap = new Map<string, SplitPart[]>();
+    for (const x of splitRows) {
+      const key = x.txn_id ?? `pending:${x.pending_id}`;
+      splitMap.set(key, [...(splitMap.get(key) ?? []), { envelopeId: x.envelope_id, cents: x.amount_cents }]);
+    }
     const canEdit = (a: FinanceAccount) => a.owner_id === null || a.owner_id === myId;
 
     return {
@@ -145,6 +266,169 @@ export function FinanceProvider({ children }: PropsWithChildren) {
       statements,
       transactions,
       rules,
+      fundRules,
+
+      envelopes,
+      envelopeLinks,
+      envelopeCtx: {
+        rules: fundRules,
+        links: envelopeLinks,
+        cardIds: new Set(accounts.filter((a) => a.kind === 'credit_card').map((a) => a.id)),
+        splits: splitMap,
+      },
+      splitsFor: (key) => splitMap.get(key),
+      envelopeById: (id) => (id ? envelopes.find((e) => e.id === id) : undefined),
+
+      saveEnvelope: async (draft, id) => {
+        if (!hid) throw new Error('No household');
+        const row = { name: draft.name.trim(), purpose: draft.purpose?.trim() || null, monthly_budget_cents: draft.monthly_budget_cents };
+        let envelopeId = id;
+        if (id) {
+          const { error: e } = await supabase.from('finance_envelopes').update(row).eq('id', id);
+          if (e) throw e;
+        } else {
+          const { data, error: e } = await supabase
+            .from('finance_envelopes')
+            .insert({ ...row, household_id: hid })
+            .select('id')
+            .single();
+          if (e) throw e;
+          envelopeId = data.id as string;
+        }
+        // accounts behind it: replace the set, one of them primary
+        const { error: de } = await supabase.from('finance_envelope_accounts').delete().eq('envelope_id', envelopeId!);
+        if (de) throw de;
+        if (draft.accountIds.length) {
+          const primary = draft.primaryAccountId && draft.accountIds.includes(draft.primaryAccountId) ? draft.primaryAccountId : draft.accountIds[0];
+          const { error: le } = await supabase
+            .from('finance_envelope_accounts')
+            .insert(draft.accountIds.map((account_id) => ({ envelope_id: envelopeId, account_id, is_primary: account_id === primary })));
+          if (le) throw le;
+        }
+        // categories: point the chosen ones here, release ones that were removed
+        const before = fundRules.filter((r) => r.rule_type === 'category' && r.envelope_id === envelopeId).map((r) => r.pattern);
+        const removed = before.filter((c) => !draft.categories.includes(c));
+        if (removed.length) {
+          const { error: re } = await supabase
+            .from('finance_fund_rules')
+            .delete()
+            .eq('household_id', hid)
+            .eq('rule_type', 'category')
+            .in('pattern', removed);
+          if (re) throw re;
+        }
+        if (draft.categories.length) {
+          const { error: ue } = await supabase.from('finance_fund_rules').upsert(
+            draft.categories.map((pattern) => ({ household_id: hid, rule_type: 'category', pattern, envelope_id: envelopeId })),
+            { onConflict: 'household_id,rule_type,pattern' },
+          );
+          if (ue) throw ue;
+        }
+        await refresh();
+        return envelopeId!;
+      },
+
+      deleteEnvelope: async (id) => {
+        const { error: e } = await supabase.from('finance_envelopes').delete().eq('id', id);
+        if (e) throw e;
+        await refresh();
+      },
+
+      setFundRule: async (ruleType, pattern, envelopeId) => {
+        if (!hid) throw new Error('No household');
+        if (envelopeId === null) {
+          const { error: e } = await supabase
+            .from('finance_fund_rules')
+            .delete()
+            .eq('household_id', hid)
+            .eq('rule_type', ruleType)
+            .eq('pattern', pattern);
+          if (e) throw e;
+        } else {
+          const { error: e } = await supabase
+            .from('finance_fund_rules')
+            .upsert({ household_id: hid, rule_type: ruleType, pattern, envelope_id: envelopeId }, { onConflict: 'household_id,rule_type,pattern' });
+          if (e) throw e;
+        }
+        await refresh();
+      },
+
+      pending,
+      pendingTxns: pendingAsTxns(
+        pending,
+        accounts.find((a) => a.kind === 'credit_card')?.id ?? null,
+        new Set(splitRows.filter((x) => x.pending_id).map((x) => x.pending_id!)),
+      ),
+
+      logPurchase: async (p, split) => {
+        if (!hid) throw new Error('No household');
+        const { data, error: e } = await supabase
+          .from('finance_pending')
+          .insert({ ...p, envelope_id: split?.length ? null : p.envelope_id, household_id: hid })
+          .select('id')
+          .single();
+        if (e) throw e;
+        const id = data.id as string;
+        if (split?.length) {
+          const { error: se } = await supabase
+            .from('finance_splits')
+            .insert(split.map((x) => ({ household_id: hid, pending_id: id, envelope_id: x.envelopeId, amount_cents: x.cents })));
+          if (se) throw se;
+        }
+        await refresh();
+        return id;
+      },
+
+      sortPending: async (id, envelopeId, split) => {
+        if (!hid) throw new Error('No household');
+        const { error: de } = await supabase.from('finance_splits').delete().eq('pending_id', id);
+        if (de) throw de;
+        const { error: e } = await supabase
+          .from('finance_pending')
+          .update({ envelope_id: split?.length ? null : envelopeId })
+          .eq('id', id);
+        if (e) throw e;
+        if (split?.length) {
+          const { error: se } = await supabase
+            .from('finance_splits')
+            .insert(split.map((x) => ({ household_id: hid, pending_id: id, envelope_id: x.envelopeId, amount_cents: x.cents })));
+          if (se) throw se;
+        }
+        await refresh();
+      },
+
+      deletePending: async (id) => {
+        const { error: e } = await supabase.from('finance_pending').delete().eq('id', id);
+        if (e) throw e;
+        await refresh();
+      },
+
+      dismissPending: async (id) => {
+        const { error: e } = await supabase.from('finance_pending').update({ dismissed: true }).eq('id', id);
+        if (e) throw e;
+        await refresh();
+      },
+
+      setTxnEnvelope: async (t, envelopeId, alwaysForMerchant) => {
+        if (!hid) throw new Error('No household');
+        if (alwaysForMerchant && envelopeId) {
+          // a merchant rule covers this one and every other transaction from the same place
+          const { error: e } = await supabase
+            .from('finance_fund_rules')
+            .upsert(
+              { household_id: hid, rule_type: 'merchant', pattern: merchantKey(t.description), envelope_id: envelopeId },
+              { onConflict: 'household_id,rule_type,pattern' },
+            );
+          if (e) throw e;
+          envelopeId = null;
+        }
+        const { error: e } = await supabase.from('finance_transactions').update({ envelope_id: envelopeId }).eq('id', t.id);
+        if (e) throw e;
+        // one envelope chosen for this charge replaces any split it had
+        await supabase.from('finance_splits').delete().eq('txn_id', t.id);
+        await refresh();
+      },
+
       accountById: (id) => (id ? accounts.find((a) => a.id === id) : undefined),
       canEdit,
       refresh,
@@ -155,6 +439,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
           ...draft,
           name: draft.name.trim(),
           institution: draft.institution?.trim() || null,
+          purpose: draft.purpose?.trim() || null,
           // shared accounts are always visible
           visible_to_household: draft.owner_id === null ? true : draft.visible_to_household,
         };
@@ -225,7 +510,8 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         }
         const fresh = await fetchAll();
         const paired = await pairTransfers(fresh.transactions);
-        if (paired) await fetchAll();
+        const matched = await reconcilePending(paired ? await fetchAll() : fresh);
+        if (paired || matched) await fetchAll();
         return { added, paired };
       },
 
@@ -280,7 +566,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         return changed;
       },
     };
-  }, [loading, error, accounts, statements, transactions, rules, hid, myId, refresh, fetchAll, pairTransfers]);
+  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending]);
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
 }

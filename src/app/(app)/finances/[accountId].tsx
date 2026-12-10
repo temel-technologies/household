@@ -2,7 +2,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { ACCOUNT_KIND_LABEL, CategoryBars, OwnerBadge, TxnList } from '@/components/finance/parts';
+import { ACCOUNT_KIND_LABEL, BacksEnvelopes, CategoryBars, OwnerBadge, TxnList } from '@/components/finance/parts';
+import { SettlementCard } from '@/components/finance/settlement';
 import { StatementUploader } from '@/components/finance/statement-uploader';
 import { Button, Card, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
@@ -17,7 +18,8 @@ export default function AccountPage() {
   const { loading, accountById, statements, transactions, canEdit, deleteStatement } = useFinance();
   const account = accountById(accountId);
 
-  const [statementId, setStatementId] = useState<string | 'all'>('all');
+  // null = default view: a credit card opens on its latest statement, other accounts on everything
+  const [statementPick, setStatementId] = useState<string | 'all' | null>(null);
   const [category, setCategory] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -33,6 +35,8 @@ export default function AccountPage() {
 
   const editable = canEdit(account);
   const mine = statements.filter((s) => s.account_id === account.id);
+  const isCard = account.kind === 'credit_card';
+  const statementId = statementPick ?? (isCard && mine[0] ? mine[0].id : 'all');
   const selected = mine.find((s) => s.id === statementId);
   const txns = transactions.filter((t) => t.account_id === account.id && (statementId === 'all' || t.statement_id === statementId));
   const breakdown = categoryBreakdown(txns);
@@ -53,6 +57,8 @@ export default function AccountPage() {
           }
         />
       }>
+      {account.purpose ? <Text color={p.textMuted}>{account.purpose}</Text> : null}
+      <BacksEnvelopes account={account} />
       <View style={styles.row}>
         <OwnerBadge account={account} />
         {account.owner_id && !account.visible_to_household ? (
@@ -91,6 +97,16 @@ export default function AccountPage() {
             <Mini label="Money in" value={formatMoney(sums.income + sums.transfersIn)} color={p.done} />
             <Mini label="Transferred out" value={formatMoney(sums.transfersOut)} />
           </View>
+
+          {isCard ? (
+            selected ? (
+              <SettlementCard txns={txns} />
+            ) : (
+              <Text variant="caption" color={p.textMuted}>
+                Pick a statement above to see how much to pay from each account.
+              </Text>
+            )
+          ) : null}
 
           <Card>
             <Text variant="heading" color={p.textMuted}>

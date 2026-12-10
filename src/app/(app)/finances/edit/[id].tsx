@@ -24,6 +24,8 @@ export default function AccountEditor() {
   const [institution, setInstitution] = useState(existing?.institution ?? '');
   const [shared, setShared] = useState(existing ? existing.owner_id === null : true);
   const [visible, setVisible] = useState(existing?.visible_to_household ?? false);
+  const [purpose, setPurpose] = useState(existing?.purpose ?? '');
+
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,14 @@ export default function AccountEditor() {
     setError(null);
     try {
       const newId = await saveAccount(
-        { name, kind, institution: institution || null, owner_id: shared ? null : (me?.user_id ?? null), visible_to_household: shared ? true : visible },
+        {
+          name,
+          kind,
+          institution: institution || null,
+          owner_id: shared ? null : (me?.user_id ?? null),
+          visible_to_household: shared ? true : visible,
+          purpose: purpose || null,
+        },
         existing?.id,
       );
       router.replace({ pathname: '/finances/[accountId]', params: { accountId: newId } });
@@ -65,6 +74,20 @@ export default function AccountEditor() {
         <ChipGroup value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k, label: ACCOUNT_KIND_LABEL[k] }))} />
       </FormRow>
       <Field label="Bank (optional)" value={institution} onChangeText={setInstitution} placeholder="e.g. Wealthsimple, TD, RBC" />
+      <Field
+        label="What it's for (optional)"
+        value={purpose}
+        onChangeText={setPurpose}
+        placeholder={kind === 'credit_card' ? 'e.g. Everyday spending, all bills go here' : 'e.g. Transportation: gas, parking, car insurance'}
+        multiline
+      />
+
+      {kind !== 'credit_card' ? (
+        <Text variant="caption" color={p.textMuted}>
+          Envelopes (Gas, Parking, Insurance…) are set up on the Envelopes page, where you pick which accounts back each one. One account can back
+          several envelopes, and an envelope can use more than one account (like an old and a new Dates account).
+        </Text>
+      ) : null}
 
       <Card>
         <FormRow label="Whose account is it?">

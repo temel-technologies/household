@@ -10,7 +10,7 @@ export default function FinancesLayout() {
   const p = usePalette();
   const pathname = usePathname();
   // on an account page, upload straight into that account
-  const accountId = /^\/finances\/(?!upload$|edit\/)([^/]+)$/.exec(pathname)?.[1];
+  const accountId = /^\/finances\/(?!upload$|log$|apple-pay$|envelopes$|envelope\/|edit\/)([^/]+)$/.exec(pathname)?.[1];
   const showFab = pathname === '/finances' || !!accountId;
 
   return (

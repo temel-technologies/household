@@ -37,6 +37,7 @@ export function Text({
   numberOfLines,
   onPress,
   accessibilityRole,
+  selectable,
 }: PropsWithChildren<{
   variant?: TextVariant;
   color?: string;
@@ -44,10 +45,13 @@ export function Text({
   numberOfLines?: number;
   onPress?: () => void;
   accessibilityRole?: 'link' | 'button';
+  /** lets the text be selected and copied */
+  selectable?: boolean;
 }>) {
   const p = usePalette();
   return (
     <RNText
+      selectable={selectable}
       numberOfLines={numberOfLines}
       onPress={onPress}
       accessibilityRole={accessibilityRole}
