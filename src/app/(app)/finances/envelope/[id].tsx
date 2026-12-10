@@ -31,7 +31,7 @@ export default function EnvelopeEditorPage() {
 function EnvelopeEditor() {
   const p = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { accounts, envelopes, envelopeLinks, fundRules, saveEnvelope, deleteEnvelope, envelopeById } = useFinance();
+  const { accounts, envelopes, envelopeLinks, fundRules, saveEnvelope, deleteEnvelope } = useFinance();
   const existing = envelopes.find((e) => e.id === id);
   const links = existing ? envelopeLinks.filter((l) => l.envelope_id === existing.id) : [];
 
@@ -131,12 +131,7 @@ function EnvelopeEditor() {
             />
           ) : null}
           <MultiChips
-            options={CATEGORIES.filter((c) => !NON_SPEND_CATEGORIES.has(c)).map((c) => {
-              const others = fundRules
-                .filter((r) => r.rule_type === 'category' && r.pattern === c && r.envelope_id !== existing?.id)
-                .map((r) => envelopeById(r.envelope_id)?.name ?? '?');
-              return { value: c, label: others.length ? `${c} (also ${others.join(', ')})` : c, color: categoryColor(c) };
-            })}
+            options={CATEGORIES.filter((c) => !NON_SPEND_CATEGORIES.has(c)).map((c) => ({ value: c, label: c, color: categoryColor(c) }))}
             values={category ? [category] : []}
             onToggle={(v) => setCategory(v === category ? '' : v)}
           />
