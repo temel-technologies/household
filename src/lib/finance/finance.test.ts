@@ -95,6 +95,9 @@ describe('categories', () => {
     expect(categorize('UBER EATS TORONTO')).toBe('Dining');
     expect(categorize('UBER TRIP')).toBe('Gas & Transport');
     expect(categorize('Pre-authorized Debit to BELL CANADA')).toBe('Bills & Utilities');
+    expect(categorize('PET VALU #1234 TORONTO')).toBe('Pets');
+    expect(categorize('BLOOR ANIMAL CLINIC')).toBe('Pets');
+    expect(categorize('DOWNTOWN DENTAL CLINIC')).toBe('Health');
     expect(categorize('Something unknown')).toBeNull();
   });
 
