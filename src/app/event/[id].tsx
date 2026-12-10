@@ -19,7 +19,7 @@ const SUGGESTIONS = ['Buy a gift', 'Book a table', 'Pack bags', 'Clean the house
 export default function EventEditor() {
   const p = usePalette();
   const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
-  const { events, members, me, today, saveEvent, deleteEvent, archiveTask, memberById } = useHousehold();
+  const { events, members, me, today, saveEvent, deleteEvent, archiveTask, memberById, updatePrep } = useHousehold();
   const existing = events.find((e) => e.id === id);
   const isNew = !existing;
   const partner = members.find((m) => m.user_id !== me?.user_id);
@@ -34,6 +34,9 @@ export default function EventEditor() {
   });
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [drafts, setDrafts] = useState<PrepDraft[]>([]);
+  // which lead-up task is open for editing: a saved task id, or `draft-<index>`
+  const [editing, setEditing] = useState<string | null>(null);
+  const [prepError, setPrepError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,27 +99,68 @@ export default function EventEditor() {
           Things to get done before the day. They show up in Today and evening planning like any other task.
         </Text>
 
-        {saved.map(({ task, done }) => (
-          <PrepRow
-            key={task.id}
-            title={task.title}
-            detail={`${offsetLabel(task.event_offset_days ?? 0)}${task.due_date ? ` · ${relativeDay(task.due_date, today)}` : ''}`}
-            assignee={memberById(task.default_assignee)}
-            done={done}
-            onRemove={done ? undefined : () => archiveTask(task.id)}
-          />
-        ))}
-        {drafts.map((d, i) => (
-          <PrepRow
-            key={`draft-${i}`}
-            title={d.title}
-            detail={`${offsetLabel(d.offset_days)}${ISO_RE.test(eventDate) ? ` · ${relativeDay(prepWindow(eventDate, d.offset_days, today).due, today)}` : ''} · not saved yet`}
-            assignee={memberById(d.assignee)}
-            onRemove={() => setDrafts((list) => list.filter((_, j) => j !== i))}
-          />
-        ))}
+        {saved.map(({ task, done }) =>
+          editing === task.id ? (
+            <PrepForm
+              key={task.id}
+              heading="Edit lead-up task"
+              initial={{
+                title: task.title,
+                offset_days: task.event_offset_days ?? 1,
+                effort: task.effort,
+                assignee: task.default_assignee,
+              }}
+              submitLabel="Save"
+              onCancel={() => setEditing(null)}
+              onSubmit={async (d) => {
+                setPrepError(null);
+                try {
+                  await updatePrep(task, d);
+                  setEditing(null);
+                } catch (e) {
+                  setPrepError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+            />
+          ) : (
+            <PrepRow
+              key={task.id}
+              title={task.title}
+              detail={`${offsetLabel(task.event_offset_days ?? 0)}${task.due_date ? ` · ${relativeDay(task.due_date, today)}` : ''}`}
+              assignee={memberById(task.default_assignee)}
+              done={done}
+              onPress={done ? undefined : () => setEditing(task.id)}
+              onRemove={done ? undefined : () => archiveTask(task.id)}
+            />
+          ),
+        )}
+        {drafts.map((d, i) =>
+          editing === `draft-${i}` ? (
+            <PrepForm
+              key={`draft-${i}`}
+              heading="Edit lead-up task"
+              initial={d}
+              submitLabel="Save"
+              onCancel={() => setEditing(null)}
+              onSubmit={(next) => {
+                setDrafts((list) => list.map((x, j) => (j === i ? next : x)));
+                setEditing(null);
+              }}
+            />
+          ) : (
+            <PrepRow
+              key={`draft-${i}`}
+              title={d.title}
+              detail={`${offsetLabel(d.offset_days)}${ISO_RE.test(eventDate) ? ` · ${relativeDay(prepWindow(eventDate, d.offset_days, today).due, today)}` : ''} · not saved yet`}
+              assignee={memberById(d.assignee)}
+              onPress={() => setEditing(`draft-${i}`)}
+              onRemove={() => setDrafts((list) => list.filter((_, j) => j !== i))}
+            />
+          ),
+        )}
+        {prepError ? <Banner tone="error" title="Couldn't update the task" body={prepError} /> : null}
 
-        <AddPrep onAdd={(d) => setDrafts((list) => [...list, d])} />
+        <PrepForm heading="Add a lead-up task" submitLabel="Add to lead-up" suggestions resetAfterSubmit onSubmit={(d) => setDrafts((list) => [...list, d])} />
       </Section>
 
       <Card>
@@ -157,17 +201,28 @@ function PrepRow({
   detail,
   assignee,
   done,
+  onPress,
   onRemove,
 }: {
   title: string;
   detail: string;
   assignee?: ReturnType<ReturnType<typeof useHousehold>['memberById']>;
   done?: boolean;
+  onPress?: () => void;
   onRemove?: () => void;
 }) {
   const p = usePalette();
   return (
-    <View style={[styles.prepRow, { backgroundColor: done ? p.doneSoft : p.surface, borderColor: p.border }]}>
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `Edit ${title}` : undefined}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed, hovered }) => [
+        styles.prepRow,
+        { backgroundColor: done ? p.doneSoft : p.surface, borderColor: hovered && onPress ? p.accent : p.border },
+        pressed && { opacity: 0.85 },
+      ]}>
       <View style={[styles.check, { borderColor: done ? p.done : p.textFaint }, done && { backgroundColor: p.done }]}>
         {done ? <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={12} color="#fff" /> : null}
       </View>
@@ -177,6 +232,7 @@ function PrepRow({
         </Text>
         <Text variant="caption" color={p.textMuted}>
           {detail}
+          {onPress ? ' · tap to edit' : ''}
         </Text>
       </View>
       <Avatar member={assignee} />
@@ -185,43 +241,66 @@ function PrepRow({
           <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={16} color={p.textMuted} />
         </Pressable>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
-function AddPrep({ onAdd }: { onAdd: (d: PrepDraft) => void }) {
+/** Lead-up task form, used both to add a new one and to edit an existing one. */
+function PrepForm({
+  heading,
+  initial,
+  submitLabel,
+  suggestions = false,
+  resetAfterSubmit = false,
+  onSubmit,
+  onCancel,
+}: {
+  heading: string;
+  initial?: PrepDraft;
+  submitLabel: string;
+  suggestions?: boolean;
+  resetAfterSubmit?: boolean;
+  onSubmit: (d: PrepDraft) => void | Promise<void>;
+  onCancel?: () => void;
+}) {
   const p = usePalette();
   const { members, me } = useHousehold();
-  const [title, setTitle] = useState('');
-  const [offset, setOffset] = useState<number>(1);
-  const [assignee, setAssignee] = useState<string>('');
-  const [effort, setEffort] = useState(2);
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [offset, setOffset] = useState<number>(initial?.offset_days ?? 1);
+  const [assignee, setAssignee] = useState<string>(initial?.assignee ?? '');
+  const [effort, setEffort] = useState(initial?.effort ?? 2);
+  const [busy, setBusy] = useState(false);
 
-  const add = () => {
-    if (!title.trim()) return;
-    onAdd({ title: title.trim(), offset_days: offset, effort, assignee: assignee || null });
-    setTitle('');
+  const submit = async () => {
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    await onSubmit({ title: title.trim(), offset_days: offset, effort, assignee: assignee || null });
+    setBusy(false);
+    if (resetAfterSubmit) setTitle('');
   };
 
   return (
-    <View style={[styles.addBox, { borderColor: p.border }]}>
+    <View style={[styles.addBox, { borderColor: initial ? p.accent : p.border, borderStyle: initial ? 'solid' : 'dashed' }]}>
       <Field
-        label="Add a lead-up task"
+        label={heading}
         value={title}
         onChangeText={setTitle}
         placeholder="e.g. Buy a gift"
+        autoFocus={!!initial}
         returnKeyType="done"
-        onSubmitEditing={add}
+        onSubmitEditing={submit}
       />
-      <View style={styles.suggestions}>
-        {SUGGESTIONS.map((s) => (
-          <Pressable key={s} onPress={() => setTitle(s)} style={[styles.suggestion, { backgroundColor: p.surfaceAlt }]}>
-            <Text variant="caption" color={p.textMuted}>
-              {s}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      {suggestions ? (
+        <View style={styles.suggestions}>
+          {SUGGESTIONS.map((s) => (
+            <Pressable key={s} onPress={() => setTitle(s)} style={[styles.suggestion, { backgroundColor: p.surfaceAlt }]}>
+              <Text variant="caption" color={p.textMuted}>
+                {s}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       <FormRow label="Due">
         <ChipGroup value={offset} onChange={setOffset} options={PREP_OFFSETS.map((d) => ({ value: d, label: offsetLabel(d) }))} />
       </FormRow>
@@ -238,7 +317,18 @@ function AddPrep({ onAdd }: { onAdd: (d: PrepDraft) => void }) {
       <FormRow label="Effort">
         <ChipGroup value={effort} onChange={setEffort} options={[1, 2, 3, 4, 5].map((e) => ({ value: e, label: String(e) }))} />
       </FormRow>
-      <Button kind="secondary" title="Add to lead-up" icon={{ ios: 'plus', android: 'add', web: 'add' }} disabled={!title.trim()} onPress={add} />
+      <View style={styles.formActions}>
+        {onCancel ? <Button kind="ghost" title="Cancel" onPress={onCancel} /> : null}
+        <Button
+          kind={initial ? 'primary' : 'secondary'}
+          title={submitLabel}
+          icon={initial ? undefined : { ios: 'plus', android: 'add', web: 'add' }}
+          disabled={!title.trim()}
+          loading={busy}
+          onPress={submit}
+          style={styles.flex1}
+        />
+      </View>
     </View>
   );
 }
@@ -259,5 +349,6 @@ const styles = StyleSheet.create({
   check: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   addBox: { borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.lg, padding: space.lg, gap: space.md },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -space.xs },
+  formActions: { flexDirection: 'row', gap: space.sm },
   suggestion: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: radius.pill },
 });

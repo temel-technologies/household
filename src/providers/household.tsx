@@ -28,6 +28,8 @@ type HouseholdState = {
   saveEvent: (draft: EventDraft, id?: string, prep?: PrepDraft[]) => Promise<string>;
   deleteEvent: (id: string) => Promise<void>;
   addPrep: (event: CalendarEvent, prep: PrepDraft) => Promise<void>;
+  /** edit a lead-up task: name, when it's due, who and effort */
+  updatePrep: (task: Task, prep: PrepDraft) => Promise<void>;
   today: ISODate;
   refresh: () => Promise<void>;
   memberById: (id: string | null | undefined) => Member | undefined;
@@ -325,6 +327,37 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
       addPrep: async (event, prep) => {
         const { error: e } = await supabase.from('tasks').insert(prepRow(event, prep));
         if (e) throw e;
+        await refresh();
+      },
+
+      updatePrep: async (task, prep) => {
+        const event = events.find((x) => x.id === task.event_id);
+        if (!event) throw new Error('This task is no longer linked to an event');
+        const w = prepWindow(event.event_date, prep.offset_days, today);
+        const { error: e } = await supabase
+          .from('tasks')
+          .update({
+            title: prep.title.trim(),
+            effort: prep.effort,
+            default_assignee: prep.assignee,
+            event_offset_days: prep.offset_days,
+            start_date: w.start,
+            due_date: w.due,
+          })
+          .eq('id', task.id);
+        if (e) throw e;
+        // Keep its to-do entry in step; a new "who" reassigns it.
+        const occurrencePatch: Partial<Occurrence> = { window_start: w.start, window_end: w.due, effort: prep.effort };
+        if (prep.assignee !== task.default_assignee) {
+          occurrencePatch.planned_by = prep.assignee;
+          occurrencePatch.planned_for = null;
+        }
+        const { error: oe } = await supabase
+          .from('task_occurrences')
+          .update(occurrencePatch)
+          .eq('task_id', task.id)
+          .eq('status', 'open');
+        if (oe) throw oe;
         await refresh();
       },
 
