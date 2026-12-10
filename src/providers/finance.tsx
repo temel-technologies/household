@@ -4,7 +4,7 @@ import { findTransferPairs, Txn } from '@/lib/finance/analysis';
 import { CategoryRule, merchantKey } from '@/lib/finance/categories';
 import { Envelope, EnvelopeAccount, EnvelopeContext, EnvTxn, FundRule, SplitPart } from '@/lib/finance/envelopes';
 import { IncomeSource } from '@/lib/finance/income';
-import { contributionRow } from '@/lib/finance/investments';
+import { Contributions, contributionRow, contributions, YearSetting } from '@/lib/finance/investments';
 import { matchPending, Pending, pendingAsTxns } from '@/lib/finance/pending';
 import { AccountKind, ParsedStatement, parseStatement, TxnKind } from '@/lib/finance/statement';
 import { supabase } from '@/lib/supabase';
@@ -26,6 +26,10 @@ export type FinanceAccount = {
   created_at: string;
   /** what the account is for, e.g. "Transportation: gas, parking, insurance" */
   purpose: string | null;
+  /** investment accounts: contributed before the first year tracked here */
+  contributions_before_cents: number;
+  /** investment accounts: lifetime contribution limit, e.g. FHSA */
+  lifetime_limit_cents: number | null;
 };
 
 export type AccountDraft = Pick<
@@ -120,6 +124,12 @@ type FinanceState = {
   incomeSources: IncomeSource[];
   saveIncomeSource: (draft: IncomeDraft, id?: string) => Promise<string>;
   deleteIncomeSource: (id: string) => Promise<void>;
+  /** an investment account's contributions per year with room left, and lifetime totals */
+  contributionsFor: (account: FinanceAccount, currentYear: string) => Contributions;
+  /** set a year's limit and what was contributed that year before tracking */
+  saveContributionYear: (account: FinanceAccount, year: number, s: { limit_cents: number | null; prior_cents: number }) => Promise<void>;
+  /** set what was contributed before the first tracked year, and the lifetime limit */
+  saveLifetime: (account: FinanceAccount, s: { contributions_before_cents: number; lifetime_limit_cents: number | null }) => Promise<void>;
   /** add a contribution (or withdrawal) to an investment account by hand; it links to the matching transfer on `fromAccountId` if there is one */
   addContribution: (
     account: FinanceAccount,
@@ -150,6 +160,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
   const [envelopes, setEnvelopes] = useState<Envelope[]>([]);
   const [envelopeLinks, setEnvelopeLinks] = useState<EnvelopeAccount[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [contributionYears, setContributionYears] = useState<(YearSetting & { account_id: string })[]>([]);
   const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
   const [splitRows, setSplitRows] = useState<{ pending_id: string | null; txn_id: string | null; envelope_id: string; amount_cents: number }[]>([]);
 
@@ -157,7 +168,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
     if (!hid) return { accounts: [], transactions: [] as Transaction[], pending: [] as Pending[], splits: [] as { pending_id: string | null; txn_id: string | null; envelope_id: string; amount_cents: number }[] };
     const since = new Date();
     since.setMonth(since.getMonth() - HISTORY_MONTHS);
-    const [a, s, t, r, fr, en, el, pe, sp, inc] = await Promise.all([
+    const [a, s, t, r, fr, en, el, pe, sp, inc, cy] = await Promise.all([
       supabase.from('finance_accounts').select('*').eq('household_id', hid).order('created_at'),
       supabase.from('finance_statements').select('*').eq('household_id', hid).order('period_start', { ascending: false }),
       supabase
@@ -183,11 +194,20 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         .select('id,name,amount_cents,schedule,start_date,days_of_month,end_date,owner_id,account_id')
         .eq('household_id', hid)
         .order('name'),
+      supabase.from('finance_contribution_years').select('account_id,year,limit_cents,prior_cents').eq('household_id', hid),
     ]);
-    for (const x of [a, s, t, r, fr, en, el, pe, sp, inc]) if (x.error) throw x.error;
+    for (const x of [a, s, t, r, fr, en, el, pe, sp, inc, cy]) if (x.error) throw x.error;
+    setContributionYears(
+      (cy.data ?? []).map((x) => ({ ...x, limit_cents: x.limit_cents === null ? null : Number(x.limit_cents), prior_cents: Number(x.prior_cents) })),
+    );
     setIncomeSources((inc.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents) })) as IncomeSource[]);
     const txns = (t.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents), balance_cents: x.balance_cents === null ? null : Number(x.balance_cents) })) as Transaction[];
-    setAccounts(a.data as FinanceAccount[]);
+    const accountRows = (a.data ?? []).map((x) => ({
+      ...x,
+      contributions_before_cents: Number(x.contributions_before_cents ?? 0),
+      lifetime_limit_cents: x.lifetime_limit_cents == null ? null : Number(x.lifetime_limit_cents),
+    })) as FinanceAccount[];
+    setAccounts(accountRows);
     setStatements(s.data as Statement[]);
     setTransactions(txns);
     setRules(r.data as CategoryRule[]);
@@ -200,7 +220,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
     setPending(pendingRows);
     const splitData = (sp.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents) }));
     setSplitRows(splitData);
-    return { accounts: a.data as FinanceAccount[], transactions: txns, pending: pendingRows, splits: splitData };
+    return { accounts: accountRows, transactions: txns, pending: pendingRows, splits: splitData };
   }, [hid]);
 
   /**
@@ -570,6 +590,29 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         await refresh();
       },
 
+      contributionsFor: (account, currentYear) =>
+        contributions(transactions, account.id, {
+          years: contributionYears.filter((y) => y.account_id === account.id),
+          before: account.contributions_before_cents,
+          lifetimeLimit: account.lifetime_limit_cents,
+          currentYear,
+        }),
+
+      saveContributionYear: async (account, year, s) => {
+        if (!hid) throw new Error('No household');
+        const { error: e } = await supabase
+          .from('finance_contribution_years')
+          .upsert({ account_id: account.id, household_id: hid, year, ...s }, { onConflict: 'account_id,year' });
+        if (e) throw e;
+        await refresh();
+      },
+
+      saveLifetime: async (account, s) => {
+        const { error: e } = await supabase.from('finance_accounts').update(s).eq('id', account.id);
+        if (e) throw e;
+        await refresh();
+      },
+
       addContribution: async (account, c) => {
         if (!hid) throw new Error('No household');
         const from = accounts.find((a) => a.id === c.fromAccountId);
@@ -649,7 +692,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         return changed;
       },
     };
-  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, incomeSources, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending]);
+  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, incomeSources, contributionYears, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending]);
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
 }

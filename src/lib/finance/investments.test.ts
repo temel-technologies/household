@@ -58,13 +58,35 @@ describe('contributions', () => {
       ],
       'tfsa',
     );
-    expect(c.years).toEqual([
-      { year: '2026', contributed: 700000, withdrawn: 50000, count: 2 },
-      { year: '2025', contributed: 600000, withdrawn: 0, count: 1 },
+    expect(c.years.map((y) => [y.year, y.contributed, y.withdrawn, y.count])).toEqual([
+      ['2026', 700000, 50000, 2],
+      ['2025', 600000, 0, 1],
     ]);
     expect(c.contributed).toBe(1300000);
     expect(c.withdrawn).toBe(50000);
     expect(c.earned).toBe(4210);
+  });
+
+  it('adds amounts from before tracking and works out the room left each year and lifetime', () => {
+    const c = contributions([txn('a', 'fhsa', '2026-03-01', 300000, 'transfer')], 'fhsa', {
+      years: [
+        { year: 2026, limit_cents: 800000, prior_cents: 200000 },
+        { year: 2025, limit_cents: 800000, prior_cents: 900000 },
+      ],
+      before: 1000000,
+      lifetimeLimit: 4000000,
+      currentYear: '2026',
+    });
+    expect(c.years.map((y) => [y.year, y.prior, y.tracked, y.contributed, y.left])).toEqual([
+      ['2026', 200000, 300000, 500000, 300000],
+      ['2025', 900000, 0, 900000, -100000],
+    ]);
+    expect(c.lifetime).toEqual({ before: 1000000, contributed: 2400000, limit: 4000000, left: 1600000 });
+  });
+
+  it('always has a row for the current year, with no limit until one is set', () => {
+    const c = contributions([], 'tfsa', { currentYear: '2026' });
+    expect(c.years).toEqual([{ year: '2026', prior: 0, tracked: 0, withdrawn: 0, count: 0, limit: null, contributed: 0, left: null }]);
   });
 
   it('stores a hand-entered withdrawal as money out', () => {

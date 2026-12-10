@@ -6,7 +6,6 @@ import { Avatar, Button, ChipGroup, Icon, Text, ToggleRow } from '@/components/u
 import { formatShort } from '@/lib/dates';
 import { formatMoney, isSpending } from '@/lib/finance/analysis';
 import { resolveEnvelope } from '@/lib/finance/envelopes';
-import { contributions } from '@/lib/finance/investments';
 import { CATEGORIES, categoryColor, merchantKey } from '@/lib/finance/categories';
 import { FinanceAccount, Transaction, useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
@@ -98,10 +97,10 @@ export function CategoryBars({
 
 export function AccountCard({ account, inCents, outCents }: { account: FinanceAccount; inCents: number; outCents: number }) {
   const p = usePalette();
-  const { statements, transactions } = useFinance();
+  const { statements, contributionsFor } = useFinance();
   const { today } = useHousehold();
   const latest = statements.find((s) => s.account_id === account.id);
-  const investment = account.kind === 'investment' ? contributions(transactions, account.id) : null;
+  const investment = account.kind === 'investment' ? contributionsFor(account, today.slice(0, 4)) : null;
   const thisYear = investment?.years.find((y) => y.year === today.slice(0, 4));
   return (
     <Pressable
@@ -138,10 +137,15 @@ export function AccountCard({ account, inCents, outCents }: { account: FinanceAc
       {investment ? (
         <View style={styles.inOut}>
           <Text variant="caption" color={p.done} style={{ fontWeight: '700' }}>
-            Contributed {formatMoney(thisYear?.contributed ?? 0)} in {today.slice(0, 4)}
+            {formatMoney(thisYear?.contributed ?? 0)} in {today.slice(0, 4)}
           </Text>
+          {thisYear?.left != null ? (
+            <Text variant="caption" color={thisYear.left < 0 ? p.danger : p.text} style={{ fontWeight: '700' }}>
+              {thisYear.left < 0 ? `${formatMoney(-thisYear.left)} over` : `${formatMoney(thisYear.left)} room left`}
+            </Text>
+          ) : null}
           <Text variant="caption" color={p.textMuted} style={{ fontWeight: '700' }}>
-            {formatMoney(investment.contributed - investment.withdrawn)} net all time
+            {formatMoney(investment.lifetime.contributed)} lifetime
           </Text>
         </View>
       ) : (
@@ -205,7 +209,7 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
   const [busy, setBusy] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const account = accountById(txn.account_id);
   // spending (on a card or straight from an account) belongs to an envelope
   const spending = isSpending(txn);
@@ -314,9 +318,12 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
             </View>
           ) : editable ? (
           <>
+          <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+            Category — what kind of spending it is
+          </Text>
           <ChipGroup value={category} onChange={setCat} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
           <ToggleRow
-            label={`Always use for ${merchantKey(txn.description)}`}
+            label={`Always use this category for ${merchantKey(txn.description)}`}
             hint="Applies to past and future transactions from this merchant."
             value={always}
             onChange={setAlways}
@@ -324,28 +331,32 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
           {spending ? (
             <View style={styles.fundBox}>
               <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
-                Envelope
+                Envelope — which pot pays for it
               </Text>
+              {/* one chip per envelope; the one the rules pick is marked "auto", and choosing it again clears a hand-picked one */}
               <ChipGroup
-                value={envelope}
-                onChange={setEnvelope}
-                options={[
-                  { value: '', label: byRules ? `Automatic (${byRules.name})` : 'Automatic (none)' },
-                  ...envelopes.map((e) => ({ value: e.id, label: e.name })),
-                ]}
+                value={envelope || byRulesId || ''}
+                onChange={(id) => setEnvelope(id === byRulesId ? '' : id)}
+                options={envelopes.map((e) => ({ value: e.id, label: e.id === byRulesId ? `${e.name} · auto` : e.name }))}
               />
-              {envelope ? (
+              <Text variant="caption" color={p.textFaint}>
+                {split && !envelope
+                  ? 'This one is split across envelopes. Picking one puts all of it there.'
+                  : envelope && envelope !== byRulesId
+                    ? byRules
+                      ? `Picked by hand. Its category or merchant rule would put it in ${byRules.name}.`
+                      : 'Picked by hand.'
+                    : byRules
+                      ? `${byRules.name} is picked automatically from its ${current?.source === 'merchant' ? 'merchant' : current?.source === 'account' ? 'account' : 'category'}.`
+                      : 'No envelope yet. Pick one, or give its category an envelope on the Envelopes page.'}
+              </Text>
+              {envelope && envelope !== byRulesId ? (
                 <ToggleRow
-                  label={`Always for ${merchantKey(txn.description)}`}
+                  label={`Always put ${merchantKey(txn.description)} in this envelope`}
                   hint="Every transaction from this merchant goes in this envelope."
                   value={alwaysEnvelope}
                   onChange={setAlwaysEnvelope}
                 />
-              ) : null}
-              {current?.source === 'merchant' && !envelope ? (
-                <Text variant="caption" color={p.textFaint}>
-                  A merchant rule decides this one. Manage rules on the Envelopes page.
-                </Text>
               ) : null}
             </View>
           ) : null}
@@ -356,9 +367,9 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
             </Text>
           )}
           {showRaw ? <RawTxn txn={txn} /> : null}
-          {deleteError ? (
+          {actionError ? (
             <Text variant="caption" color={p.danger}>
-              {deleteError}
+              {actionError}
             </Text>
           ) : null}
           <View style={styles.editorActions}>
@@ -370,11 +381,11 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
                 onPress={async () => {
                   if (!confirmDelete) return setConfirmDelete(true);
                   setBusy(true);
-                  setDeleteError(null);
+                  setActionError(null);
                   try {
                     await deleteTransaction(txn.id);
                   } catch (e) {
-                    setDeleteError(e instanceof Error ? e.message : String(e));
+                    setActionError(e instanceof Error ? e.message : String(e));
                     setBusy(false);
                     setConfirmDelete(false);
                   }
@@ -391,10 +402,16 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
               disabled={category === txn.category && !always && envelope === (txn.envelope_id ?? '') && !alwaysEnvelope}
               onPress={async () => {
                 setBusy(true);
-                if (category !== txn.category || always) await setCategory(txn, category, always);
-                if (envelope !== (txn.envelope_id ?? '') || alwaysEnvelope) await setTxnEnvelope(txn, envelope || null, alwaysEnvelope);
-                setBusy(false);
-                setOpen(false);
+                setActionError(null);
+                try {
+                  if (category !== txn.category || always) await setCategory(txn, category, always);
+                  if (envelope !== (txn.envelope_id ?? '') || alwaysEnvelope) await setTxnEnvelope(txn, envelope || null, alwaysEnvelope);
+                  setOpen(false);
+                } catch (e) {
+                  setActionError(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
+                } finally {
+                  setBusy(false);
+                }
               }}
             />
             ) : null}
@@ -504,7 +521,7 @@ const styles = StyleSheet.create({
   fill: { height: 8, borderRadius: 4 },
   accountCard: { flex: 1, minWidth: 260, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: 6 },
   accountTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  inOut: { flexDirection: 'row', gap: space.lg, marginTop: 2 },
+  inOut: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg, rowGap: 2, marginTop: 2 },
   list: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   dateHead: { paddingHorizontal: space.lg, paddingVertical: 4, fontWeight: '600' },
   txn: { borderBottomWidth: StyleSheet.hairlineWidth },
