@@ -11,13 +11,14 @@ import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
 
 /** Tappable summary card that opens a full page. */
-function DashCard({
+export function DashCard({
   title,
   cta,
   highlight,
+  narrow,
   onPress,
   children,
-}: PropsWithChildren<{ title: string; cta: string; highlight?: boolean; onPress: () => void }>) {
+}: PropsWithChildren<{ title: string; cta: string; highlight?: boolean; /** fits two side by side on a phone */ narrow?: boolean; onPress: () => void }>) {
   const p = usePalette();
   return (
     <Pressable
@@ -26,6 +27,7 @@ function DashCard({
       onPress={onPress}
       style={({ pressed, hovered }) => [
         styles.card,
+        narrow && { minWidth: 150 },
         { backgroundColor: highlight ? p.accentSoft : p.surface, borderColor: highlight ? p.accent : p.border },
         (pressed || hovered) && { opacity: 0.9 },
       ]}>
@@ -112,6 +114,6 @@ const styles = StyleSheet.create({
     padding: space.lg,
     gap: space.sm,
   },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   cta: { flexDirection: 'row', alignItems: 'center', gap: 2 },
 });

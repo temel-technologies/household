@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { categoryBreakdown, findTransferPairs, formatMoney, totals, transferFlows, Txn } from './analysis';
 import { categorize, merchantKey } from './categories';
-import { detectFormat, parseCsv, parseStatement, toCents } from './statement';
+import { detectFormat, parseCsv, parseStatement, toCents, toCsvLine } from './statement';
 
 // Made-up sample data in the two statement layouts (not real account data).
 const BANK_CSV = `"date","transaction","description","amount","balance","currency"
@@ -57,6 +57,14 @@ describe('parseStatement', () => {
     // the two identical transfers stay separate but re-importing gives the same keys
     expect(s.rows[1].dedupe_key).not.toBe(s.rows[2].dedupe_key);
     expect(parseStatement(BANK_CSV, 'chequing').rows.map((r) => r.dedupe_key)).toEqual(s.rows.map((r) => r.dedupe_key));
+  });
+
+  it('keeps each row as it was in the file, re-quoting fields that need it', () => {
+    const s = parseStatement(BANK_CSV, 'chequing');
+    expect(s.rows[0].raw_line).toBe('2026-10-01,INT,Interest earned,2.10,102.10,CAD');
+    expect(s.rows[4].raw_line).toContain('"Online bill payment for ACME PROPERTY MANAGEMENT INC, account');
+    expect(parseCsv(s.rows[4].raw_line)[0]).toEqual(parseCsv(BANK_CSV)[5]);
+    expect(toCsvLine(['a', 'b "c"', 'd'])).toBe('a,"b ""c""",d');
   });
 
   it('reads a credit card statement and flips signs to the holder view', () => {

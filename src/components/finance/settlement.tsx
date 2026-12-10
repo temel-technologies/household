@@ -56,7 +56,7 @@ export function SettlementCard({ txns, title = 'Pay this statement from' }: { tx
                 return (
                   <View key={line.envelopeId ?? 'none'} style={styles.envLine}>
                     <View style={styles.flex}>
-                      <Text variant="label">{envelope ? `✉ ${envelope.name}` : 'No envelope'}</Text>
+                      <Text variant="label">{envelope ? envelope.name : 'No envelope'}</Text>
                       <Text variant="caption" color={p.textMuted} numberOfLines={2}>
                         {line.byCategory.map((c) => `${c.category} ${formatMoney(c.cents)}`).join(' · ')}
                       </Text>

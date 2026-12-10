@@ -1,250 +1,161 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { EnvelopeRow } from '@/components/finance/envelope-row';
+import { DashCard } from '@/components/dashboard-cards';
+import { EnvelopeList, EnvelopeSearch, matchesEnvelope } from '@/components/finance/envelope-row';
+import { MonthNav, useFinanceMonth } from '@/components/finance/month-nav';
+import { CategoryBars, TxnList } from '@/components/finance/parts';
 import { ToSortBanner } from '@/components/finance/to-sort';
-import { AccountCard, AccountLink, CategoryBars, TxnList } from '@/components/finance/parts';
-import { Banner, Button, Card, Empty, Icon, Loading, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
-import { categoryBreakdown, formatMoney, monthLabel, monthsWithData, totals, transferFlows } from '@/lib/finance/analysis';
+import { Banner, Button, Empty, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
+import { categoryBreakdown, formatMoney, monthLabel, totals } from '@/lib/finance/analysis';
 import { envelopeSpending } from '@/lib/finance/envelopes';
-import { useFinance } from '@/providers/finance';
+import { checkPayments, expectedPayments } from '@/lib/finance/income';
+import { endOfMonth } from '@/lib/dates';
 import { useHousehold } from '@/providers/household';
-import { radius, space, usePalette } from '@/theme';
+import { useFinance } from '@/providers/finance';
+import { space, usePalette } from '@/theme';
 
-type Scope = 'all' | 'shared' | 'mine' | 'partner';
-
+/**
+ * Finances home: two summary cards (envelopes, accounts) like the Tasks page, this month's
+ * envelopes front and centre, then spending by category. Accounts live on their own page.
+ */
 export default function FinancesOverview() {
   const p = usePalette();
-  const { today, me, members } = useHousehold();
-  const { loading, error, accounts, transactions, envelopes, envelopeCtx, pendingTxns } = useFinance();
-  const partner = members.find((m) => m.user_id !== me?.user_id);
-
-  const months = monthsWithData(transactions);
-  const [monthPick, setMonth] = useState<string | null>(null);
-  const month = monthPick ?? months[0] ?? today.slice(0, 7);
-  const [scope, setScope] = useState<Scope>('all');
+  const { today } = useHousehold();
+  const { loading, error, accounts, transactions, envelopes, envelopeCtx, pendingTxns, incomeSources } = useFinance();
+  const { month, older, newer, setMonth } = useFinanceMonth();
   const [category, setCategory] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
 
-  if (loading && !accounts.length) return <Loading />;
+  if (loading && !accounts.length && !envelopes.length) return <Loading />;
 
-  const inScope = accounts.filter((a) =>
-    scope === 'all' ? true : scope === 'shared' ? a.owner_id === null : scope === 'mine' ? a.owner_id === me?.user_id : a.owner_id === partner?.user_id,
-  );
-  const scopeIds = new Set(inScope.map((a) => a.id));
-  const monthTxns = transactions.filter((t) => t.txn_date.startsWith(month));
-  const txns = monthTxns.filter((t) => scopeIds.has(t.account_id));
+  const txns = transactions.filter((t) => t.txn_date.startsWith(month));
   const breakdown = categoryBreakdown(txns);
   const sums = totals(txns);
-  // flows use every visible account so a transfer's other side resolves even outside the scope
-  // envelopes use every visible account so card charges and direct spending both count
-  const envSpend = envelopeSpending([...monthTxns, ...pendingTxns.filter((t) => t.txn_date.startsWith(month))], envelopeCtx);
-  const flows = transferFlows(monthTxns).filter((f) => (f.from && scopeIds.has(f.from)) || (f.to && scopeIds.has(f.to)));
+  const envSpend = envelopeSpending([...txns, ...pendingTxns.filter((t) => t.txn_date.startsWith(month))], envelopeCtx);
+  const unassigned = envSpend.get(null);
 
-  const idx = months.indexOf(month);
-  const older = idx >= 0 ? months[idx + 1] : months[0];
-  const newer = idx > 0 ? months[idx - 1] : undefined;
+  const budgeted = envelopes.filter((e) => e.monthly_budget_cents !== null);
+  const budgetTotal = budgeted.reduce((s, e) => s + (e.monthly_budget_cents ?? 0), 0);
+  const envelopeTotal = envelopes.reduce((s, e) => s + (envSpend.get(e.id)?.cents ?? 0), 0);
+  const overCount = budgeted.filter((e) => (envSpend.get(e.id)?.cents ?? 0) > (e.monthly_budget_cents ?? 0)).length;
 
-  const envelopeCard = (
-      <Card>
-        <View style={styles.cardHead}>
-          <Text variant="heading" color={p.textMuted} style={styles.flex}>
-            Envelopes
+  const income = checkPayments(expectedPayments(incomeSources, `${month}-01`, endOfMonth(`${month}-01`)), incomeSources, transactions, today);
+  const incomeExpected = income.reduce((s, c) => s + c.cents, 0);
+  const incomeReceived = income.reduce((s, c) => s + (c.actualCents ?? 0), 0);
+  const incomeMissing = income.filter((c) => c.status === 'missing').length;
+
+  const newEnvelope = () => router.push({ pathname: '/finances/envelope/[id]', params: { id: 'new' } });
+  const sorted = envelopes.filter((e) => matchesEnvelope(e, query)).sort((a, b) => (envSpend.get(b.id)?.cents ?? 0) - (envSpend.get(a.id)?.cents ?? 0));
+
+  return (
+    <Screen
+      header={<PageHeader eyebrow="Finances" title={monthLabel(month)} right={<MonthNav older={older} newer={newer} setMonth={setMonth} />} />}>
+      <View style={styles.dash}>
+        <DashCard narrow title="Envelopes" cta="Manage" onPress={() => router.push('/finances/envelopes')}>
+          <Text variant="title">
+            {formatMoney(envelopeTotal)}
+            <Text variant="caption" color={p.textMuted}>
+              {' '}
+              spent
+            </Text>
           </Text>
-          {envelopes.length ? <Button small kind="secondary" title="Log purchase" onPress={() => router.push('/finances/log')} /> : null}
-          <Button small kind="ghost" title={envelopes.length ? 'All envelopes' : 'Set up envelopes'} onPress={() => router.push('/finances/envelopes')} />
-        </View>
+          <Text variant="caption" color={overCount ? p.danger : p.textMuted}>
+            {envelopes.length === 0
+              ? 'Set up pots like Gas, Groceries, Insurance'
+              : budgetTotal
+                ? `of ${formatMoney(budgetTotal)} · ${overCount ? `${overCount} over budget` : `${formatMoney(Math.max(0, budgetTotal - envelopeTotal))} left`}`
+                : `${envelopes.length} envelope${envelopes.length === 1 ? '' : 's'}`}
+          </Text>
+        </DashCard>
+        <DashCard narrow title="Income" cta={incomeSources.length ? 'Open' : 'Add'} onPress={() => router.push('/finances/income')}>
+          <Text variant="title">
+            {formatMoney(incomeExpected)}
+            <Text variant="caption" color={p.textMuted}>
+              {' '}
+              expected
+            </Text>
+          </Text>
+          <Text variant="caption" color={incomeMissing ? p.warn : p.textMuted}>
+            {incomeSources.length === 0
+              ? 'Add pay, top-ups and vests to see what’s coming'
+              : incomeMissing
+                ? `${incomeMissing} not seen yet · ${formatMoney(incomeReceived)} in`
+                : `${formatMoney(incomeReceived)} received so far`}
+          </Text>
+        </DashCard>
+        <DashCard narrow title="Accounts" cta={accounts.length ? 'Open' : 'Add'} onPress={() => router.push('/finances/accounts')}>
+          <Text variant="title">
+            {formatMoney(sums.spending)}
+            <Text variant="caption" color={p.textMuted}>
+              {' '}
+              spent
+            </Text>
+          </Text>
+          <Text variant="caption" color={p.textMuted}>
+            {accounts.length
+              ? `${formatMoney(sums.income)} in · ${accounts.length} account${accounts.length === 1 ? '' : 's'}`
+              : 'No accounts yet — add one to upload statements'}
+          </Text>
+        </DashCard>
+      </View>
+
+      {error ? <Banner tone="error" title="Couldn't load finances" body={error} /> : null}
+      <ToSortBanner />
+
+      <Section
+        title="Envelopes"
+        accent={p.accent}
+        count={envelopes.length || undefined}
+        subtitle={envelopes.length ? 'This month · tap one to see its transactions' : undefined}
+        action={
+          envelopes.length ? (
+            <Button small kind="secondary" title="Log purchase" onPress={() => router.push('/finances/log')} />
+          ) : undefined
+        }>
         {envelopes.length ? (
           <>
-            {[...envelopes]
-              .sort((a, b) => (envSpend.get(b.id)?.cents ?? 0) - (envSpend.get(a.id)?.cents ?? 0))
-              .map((e) => (
-                <EnvelopeRow key={e.id} envelope={e} spend={envSpend.get(e.id)} />
-              ))}
-            {envSpend.get(null) ? (
+            <EnvelopeSearch value={query} onChange={setQuery} />
+            {sorted.length ? (
+              <EnvelopeList envelopes={sorted} spend={envSpend} />
+            ) : (
+              <Text variant="caption" color={p.textMuted}>
+                No envelopes match “{query}”.
+              </Text>
+            )}
+            {unassigned && !query ? (
               <Text variant="caption" color={p.warn} style={{ fontWeight: '600' }}>
-                {formatMoney(envSpend.get(null)!.cents)} not in an envelope yet
+                {formatMoney(unassigned.cents)} not in an envelope yet. Open Manage to give its categories a home.
               </Text>
             ) : null}
           </>
         ) : (
-          <Text variant="caption" color={p.textMuted}>
-            Envelopes (Gas, Parking, Insurance, Groceries…) show what each pot spent this month against its budget, and split your credit card bill
-            by the account that pays for each.
-          </Text>
+          <>
+            <Empty
+              title="No envelopes yet"
+              body="Envelopes (Gas, Parking, Insurance, Groceries…) show what each pot spent this month against its budget, and split your credit card bill by the account that pays for each."
+            />
+            <Button title="Create an envelope" onPress={newEnvelope} />
+          </>
         )}
-      </Card>
-  );
+      </Section>
 
-  return (
-    <Screen
-      header={
-        <PageHeader
-          eyebrow="Finances"
-          title={monthLabel(month)}
-          right={
-            <View style={styles.monthNav}>
-              <NavButton label="Older month" dir="left" disabled={!older} onPress={() => older && setMonth(older)} />
-              <NavButton label="Newer month" dir="right" disabled={!newer} onPress={() => newer && setMonth(newer)} />
-            </View>
-          }
-        />
-      }>
-      {error ? <Banner tone="error" title="Couldn't load finances" body={error} /> : null}
-      <ToSortBanner />
-
-      {accounts.length === 0 ? (
-        <>
-          <Empty
-            title="No accounts yet"
-            body="Add your chequing, savings and credit cards, then upload CSV statements to see where the money goes."
-          />
-          <Button title="Add an account" onPress={() => router.push({ pathname: '/finances/edit/[id]', params: { id: 'new' } })} />
-          {envelopeCard}
-        </>
-      ) : (
-        <>
-          <Segmented
-            value={scope}
-            onChange={(s) => {
-              setScope(s);
-              setCategory(null);
-            }}
-            options={[
-              { value: 'all', label: 'Everything' },
-              { value: 'shared', label: 'Shared' },
-              { value: 'mine', label: 'Mine' },
-              ...(partner ? [{ value: 'partner' as const, label: partner.display_name }] : []),
-            ]}
-          />
-
-          <View style={styles.stats}>
-            <Stat label="Spent" value={formatMoney(sums.spending)} />
-            <Stat label="Income" value={formatMoney(sums.income)} color={p.done} />
-            <Stat label="Moved between accounts" value={formatMoney(Math.max(sums.transfersIn, sums.transfersOut))} />
-          </View>
-
-          <Card>
-            <Text variant="heading" color={p.textMuted}>
-              Spending by category
-            </Text>
-            <CategoryBars rows={breakdown} selected={category} onSelect={setCategory} />
-            {category ? (
-              <TxnList txns={txns.filter((t) => t.category === category && t.kind !== 'transfer' && t.kind !== 'income')} showAccount />
-            ) : breakdown.length ? (
-              <Text variant="caption" color={p.textFaint}>
-                Tap a category to see its transactions.
-              </Text>
-            ) : null}
-          </Card>
-
-          {envelopeCard}
-
-          <Card>
-            <Text variant="heading" color={p.textMuted}>
-              Money moved
-            </Text>
-            {flows.length ? (
-              flows.map((f) => (
-                <View key={`${f.from}>${f.to}`} style={styles.flow}>
-                  <FlowEnd id={f.from} />
-                  <Icon name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' }} size={16} color={p.textMuted} />
-                  <FlowEnd id={f.to} />
-                  <Text variant="label">{formatMoney(f.cents)}</Text>
-                </View>
-              ))
-            ) : (
-              <Text variant="caption" color={p.textMuted}>
-                No transfers this month.
-              </Text>
-            )}
-            {flows.some((f) => !f.from || !f.to) ? (
-              <Text variant="caption" color={p.textFaint}>
-                “Not uploaded” means the other account isn’t here yet. Add it and upload its statement to see both sides.
-              </Text>
-            ) : null}
-          </Card>
-
-          <Section
-            title="Accounts"
-            count={accounts.length}
-            action={
-              <Button small kind="ghost" title="+ Add account" onPress={() => router.push({ pathname: '/finances/edit/[id]', params: { id: 'new' } })} />
-            }>
-            <View style={styles.accounts}>
-              {accounts.map((a) => {
-                const mine = monthTxns.filter((t) => t.account_id === a.id);
-                return (
-                  <AccountCard
-                    key={a.id}
-                    account={a}
-                    inCents={mine.filter((t) => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0)}
-                    outCents={-mine.filter((t) => t.amount_cents < 0).reduce((s, t) => s + t.amount_cents, 0)}
-                  />
-                );
-              })}
-            </View>
-          </Section>
-        </>
-      )}
+      {accounts.length ? (
+        <Section
+          title="Spending by category"
+          accent={p.skip}
+          subtitle={breakdown.length ? `${formatMoney(sums.spending)} this month · tap a category for its transactions` : undefined}>
+          <CategoryBars rows={breakdown} selected={category} onSelect={setCategory} />
+          {category ? (
+            <TxnList txns={txns.filter((t) => t.category === category && t.kind !== 'transfer' && t.kind !== 'income')} showAccount />
+          ) : null}
+        </Section>
+      ) : null}
     </Screen>
   );
 }
 
-/** One side of a transfer: the account as a link, or "Not uploaded". */
-function FlowEnd({ id }: { id: string | null }) {
-  const p = usePalette();
-  const { accountById } = useFinance();
-  const account = accountById(id);
-  return (
-    <Text variant="label" numberOfLines={1} color={account ? undefined : p.textFaint} style={styles.flex}>
-      {account ? <AccountLink account={account} variant="label" /> : 'Not uploaded'}
-    </Text>
-  );
-}
-
-function Stat({ label, value, color }: { label: string; value: string; color?: string }) {
-  const p = usePalette();
-  return (
-    <View style={[styles.stat, { backgroundColor: p.surface, borderColor: p.border }]}>
-      <Text variant="caption" color={p.textMuted}>
-        {label}
-      </Text>
-      <Text variant="title" color={color}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
-function NavButton({ label, dir, disabled, onPress }: { label: string; dir: 'left' | 'right'; disabled?: boolean; onPress: () => void }) {
-  const p = usePalette();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={onPress}
-      style={[styles.navButton, { borderColor: p.border, backgroundColor: p.surface, opacity: disabled ? 0.35 : 1 }]}>
-      <Icon
-        name={
-          dir === 'left'
-            ? { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }
-            : { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }
-        }
-        size={18}
-      />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  monthNav: { flexDirection: 'row', gap: space.xs },
-  navButton: { width: 32, height: 32, borderRadius: radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
-  stat: { flex: 1, minWidth: 150, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: 2 },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  flow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  accounts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
+  dash: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
 });

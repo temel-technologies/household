@@ -6,6 +6,7 @@ import { Avatar, Button, ChipGroup, Icon, Text, ToggleRow } from '@/components/u
 import { formatShort } from '@/lib/dates';
 import { formatMoney, isSpending } from '@/lib/finance/analysis';
 import { resolveEnvelope } from '@/lib/finance/envelopes';
+import { contributions } from '@/lib/finance/investments';
 import { CATEGORIES, categoryColor, merchantKey } from '@/lib/finance/categories';
 import { FinanceAccount, Transaction, useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
@@ -15,6 +16,7 @@ export const ACCOUNT_KIND_LABEL: Record<FinanceAccount['kind'], string> = {
   chequing: 'Chequing',
   savings: 'Savings',
   credit_card: 'Credit card',
+  investment: 'Investment',
   other: 'Account',
 };
 
@@ -96,8 +98,11 @@ export function CategoryBars({
 
 export function AccountCard({ account, inCents, outCents }: { account: FinanceAccount; inCents: number; outCents: number }) {
   const p = usePalette();
-  const { statements } = useFinance();
+  const { statements, transactions } = useFinance();
+  const { today } = useHousehold();
   const latest = statements.find((s) => s.account_id === account.id);
+  const investment = account.kind === 'investment' ? contributions(transactions, account.id) : null;
+  const thisYear = investment?.years.find((y) => y.year === today.slice(0, 4));
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/finances/[accountId]', params: { accountId: account.id } })}
@@ -107,7 +112,9 @@ export function AccountCard({ account, inCents, outCents }: { account: FinanceAc
           name={
             account.kind === 'credit_card'
               ? { ios: 'creditcard', android: 'credit_card', web: 'credit_card' }
-              : { ios: 'building.columns', android: 'account_balance', web: 'account_balance' }
+              : account.kind === 'investment'
+                ? { ios: 'chart.line.uptrend.xyaxis', android: 'trending_up', web: 'trending_up' }
+                : { ios: 'building.columns', android: 'account_balance', web: 'account_balance' }
           }
           size={18}
           color={p.textMuted}
@@ -128,14 +135,25 @@ export function AccountCard({ account, inCents, outCents }: { account: FinanceAc
         </Text>
       ) : null}
       <BacksEnvelopes account={account} />
-      <View style={styles.inOut}>
-        <Text variant="caption" color={p.done} style={{ fontWeight: '700' }}>
-          In {formatMoney(inCents)}
-        </Text>
-        <Text variant="caption" color={p.text} style={{ fontWeight: '700' }}>
-          Out {formatMoney(outCents)}
-        </Text>
-      </View>
+      {investment ? (
+        <View style={styles.inOut}>
+          <Text variant="caption" color={p.done} style={{ fontWeight: '700' }}>
+            Contributed {formatMoney(thisYear?.contributed ?? 0)} in {today.slice(0, 4)}
+          </Text>
+          <Text variant="caption" color={p.textMuted} style={{ fontWeight: '700' }}>
+            {formatMoney(investment.contributed - investment.withdrawn)} net all time
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.inOut}>
+          <Text variant="caption" color={p.done} style={{ fontWeight: '700' }}>
+            In {formatMoney(inCents)}
+          </Text>
+          <Text variant="caption" color={p.text} style={{ fontWeight: '700' }}>
+            Out {formatMoney(outCents)}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -172,21 +190,29 @@ export function BacksEnvelopes({ account }: { account: FinanceAccount }) {
 }
 
 /** One transaction; tap to change its category (optionally for every purchase from that merchant). */
-export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAccount?: boolean }) {
+/**
+ * `envelopeOnly`: tapping opens just an envelope picker that moves the transaction straight away
+ * (used on an envelope's page, where that's the thing you want to change).
+ */
+export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn: Transaction; showAccount?: boolean; envelopeOnly?: boolean }) {
   const p = usePalette();
-  const { accountById, canEdit, setCategory, transactions, envelopes, envelopeCtx, envelopeById, setTxnEnvelope, splitsFor } = useFinance();
+  const { accountById, canEdit, setCategory, transactions, envelopes, envelopeCtx, envelopeById, setTxnEnvelope, splitsFor, deleteTransaction } = useFinance();
   const [open, setOpen] = useState(false);
   const [category, setCat] = useState(txn.category);
   const [always, setAlways] = useState(false);
   const [envelope, setEnvelope] = useState<string>(txn.envelope_id ?? '');
   const [alwaysEnvelope, setAlwaysEnvelope] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const account = accountById(txn.account_id);
   // spending (on a card or straight from an account) belongs to an envelope
   const spending = isSpending(txn);
   const current = spending ? resolveEnvelope(txn, envelopeCtx) : null;
   const inEnvelope = envelopeById(current?.envelopeId);
-  const byRules = spending ? envelopeById(resolveEnvelope({ ...txn, category, envelope_id: null }, envelopeCtx).envelopeId) : undefined;
+  const byRulesId = spending ? resolveEnvelope({ ...txn, category, envelope_id: null }, envelopeCtx).envelopeId : null;
+  const byRules = envelopeById(byRulesId);
   const editable = account ? canEdit(account) : false;
   const pair = txn.transfer_pair_id ? transactions.find((t) => t.id === txn.transfer_pair_id) : undefined;
   const pairAccount = accountById(pair?.account_id);
@@ -196,6 +222,7 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
   if (showAccount && account) detail.push({ account });
   if (txn.kind === 'transfer') {
     if (pairAccount) detail.push({ account: pairAccount, prefix: txn.amount_cents < 0 ? 'to ' : 'from ' });
+    else if (txn.raw_type === 'MANUAL') detail.push('added by hand');
     else detail.push(txn.amount_cents < 0 ? 'to an account not uploaded' : 'from an account not uploaded');
   }
   if (txn.kind === 'refund') detail.push('refund');
@@ -203,15 +230,20 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
   if (spending)
     detail.push(
       split
-        ? `✉ ${split.map((x) => `${envelopeById(x.envelopeId)?.name ?? '?'} ${formatMoney(x.cents)}`).join(' + ')}`
+        ? `${split.map((x) => `${envelopeById(x.envelopeId)?.name ?? '?'} ${formatMoney(x.cents)}`).join(' + ')}`
         : inEnvelope
-          ? `✉ ${inEnvelope.name}`
+          ? inEnvelope.name
           : 'no envelope',
     );
 
   return (
     <View style={[styles.txn, { borderBottomColor: p.border }]}>
-      <Pressable disabled={!editable} onPress={() => setOpen((o) => !o)} style={styles.txnMain}>
+      <Pressable
+        onPress={() => {
+          setOpen((o) => !o);
+          setConfirmDelete(false);
+        }}
+        style={styles.txnMain}>
         <View style={styles.flex}>
           <Text variant="label" numberOfLines={1}>
             {txn.description}
@@ -248,6 +280,40 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
       </Pressable>
       {open ? (
         <View style={styles.editor}>
+          {editable && envelopeOnly && spending ? (
+            <View style={styles.fundBox}>
+              <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+                Move to envelope
+              </Text>
+              <ChipGroup
+                value={split ? '__split' : (current?.envelopeId ?? '')}
+                onChange={async (id) => {
+                  if (busy || id === '__split') return;
+                  setBusy(true);
+                  try {
+                    // picking the one the rules give clears the override
+                    await setTxnEnvelope(txn, id === byRulesId && !alwaysEnvelope ? null : id || null, alwaysEnvelope);
+                    setOpen(false);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                options={envelopes.map((e) => ({ value: e.id, label: e.name }))}
+              />
+              <ToggleRow
+                label={`Always for ${merchantKey(txn.description)}`}
+                hint="Every transaction from this merchant goes in the envelope you pick."
+                value={alwaysEnvelope}
+                onChange={setAlwaysEnvelope}
+              />
+              {split ? (
+                <Text variant="caption" color={p.textFaint}>
+                  This one is split. Picking an envelope puts all of it there.
+                </Text>
+              ) : null}
+            </View>
+          ) : editable ? (
+          <>
           <ChipGroup value={category} onChange={setCat} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
           <ToggleRow
             label={`Always use for ${merchantKey(txn.description)}`}
@@ -283,8 +349,42 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
               ) : null}
             </View>
           ) : null}
+          </>
+          ) : (
+            <Text variant="caption" color={p.textMuted}>
+              Only this account’s owner can change or delete it.
+            </Text>
+          )}
+          {showRaw ? <RawTxn txn={txn} /> : null}
+          {deleteError ? (
+            <Text variant="caption" color={p.danger}>
+              {deleteError}
+            </Text>
+          ) : null}
           <View style={styles.editorActions}>
-            <Button kind="ghost" title="Cancel" onPress={() => setOpen(false)} />
+            {editable ? (
+              <Button
+                kind="danger"
+                title={confirmDelete ? 'Tap again to delete' : 'Delete'}
+                loading={busy && confirmDelete}
+                onPress={async () => {
+                  if (!confirmDelete) return setConfirmDelete(true);
+                  setBusy(true);
+                  setDeleteError(null);
+                  try {
+                    await deleteTransaction(txn.id);
+                  } catch (e) {
+                    setDeleteError(e instanceof Error ? e.message : String(e));
+                    setBusy(false);
+                    setConfirmDelete(false);
+                  }
+                }}
+              />
+            ) : null}
+            <Button kind="ghost" title={showRaw ? 'Hide raw' : 'Raw'} onPress={() => setShowRaw((r) => !r)} />
+            <View style={styles.flex} />
+            <Button kind="ghost" title={editable && !envelopeOnly ? 'Cancel' : 'Close'} onPress={() => setOpen(false)} />
+            {editable && !envelopeOnly ? (
             <Button
               title="Save"
               loading={busy}
@@ -297,6 +397,7 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
                 setOpen(false);
               }}
             />
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -304,8 +405,56 @@ export function TxnRow({ txn, showAccount = false }: { txn: Transaction; showAcc
   );
 }
 
+/** Every stored field of a transaction, plus the line from the uploaded file when it was kept. */
+function RawTxn({ txn }: { txn: Transaction }) {
+  const p = usePalette();
+  const { accountById, statements, envelopeById } = useFinance();
+  const statement = statements.find((s) => s.id === txn.statement_id);
+  const money = (c: number | null) => (c === null ? '—' : `${formatMoney(c, { sign: true })}  (${c} cents)`);
+  const fields: [string, string][] = [
+    ['date', txn.txn_date],
+    ['posted', txn.posted_date ?? '—'],
+    ['description', txn.description],
+    ['amount', money(txn.amount_cents)],
+    ['balance', money(txn.balance_cents)],
+    ['currency', txn.currency],
+    ['raw type', txn.raw_type || '—'],
+    ['kind', txn.kind],
+    ['category', txn.category],
+    ['account', accountById(txn.account_id)?.name ?? txn.account_id],
+    ['statement', statement ? `${statement.filename ?? 'statement'} (${statement.period_start} – ${statement.period_end})` : txn.statement_id ?? '—'],
+    ['envelope', txn.envelope_id ? `${envelopeById(txn.envelope_id)?.name ?? txn.envelope_id} (picked by hand)` : '— (from rules)'],
+    ['transfer pair', txn.transfer_pair_id ?? '—'],
+    ['note', txn.note ?? '—'],
+    ['imported', txn.created_at ? txn.created_at.replace('T', ' ').slice(0, 19) : '—'],
+    ['id', txn.id],
+  ];
+  return (
+    <View style={[styles.raw, { backgroundColor: p.surfaceAlt, borderColor: p.border }]}>
+      <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+        From the file
+      </Text>
+      <Text variant="mono" selectable color={txn.raw_line ? p.text : p.textFaint}>
+        {txn.raw_line ?? 'Not kept for this row (imported before original lines were saved). Re-upload the statement to see it.'}
+      </Text>
+      <View style={styles.rawFields}>
+        {fields.map(([k, v]) => (
+          <View key={k} style={styles.rawRow}>
+            <Text variant="mono" color={p.textMuted} style={styles.rawKey}>
+              {k}
+            </Text>
+            <Text variant="mono" selectable style={styles.flex}>
+              {v}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** Transactions grouped by date, newest first. */
-export function TxnList({ txns, showAccount = false }: { txns: Transaction[]; showAccount?: boolean }) {
+export function TxnList({ txns, showAccount = false, envelopeOnly = false }: { txns: Transaction[]; showAccount?: boolean; envelopeOnly?: boolean }) {
   const p = usePalette();
   const groups = new Map<string, Transaction[]>();
   for (const t of [...txns].sort((a, b) => b.txn_date.localeCompare(a.txn_date))) {
@@ -326,7 +475,7 @@ export function TxnList({ txns, showAccount = false }: { txns: Transaction[]; sh
             {formatShort(date)}
           </Text>
           {rows.map((t) => (
-            <TxnRow key={t.id} txn={t} showAccount={showAccount} />
+            <TxnRow key={t.id} txn={t} showAccount={showAccount} envelopeOnly={envelopeOnly} />
           ))}
         </View>
       ))}
@@ -365,5 +514,9 @@ const styles = StyleSheet.create({
   editor: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.md },
   link: { fontWeight: '700', textDecorationLine: 'underline' },
   fundBox: { gap: space.sm },
-  editorActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
+  editorActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
+  raw: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, padding: space.md, gap: space.sm },
+  rawFields: { gap: 2 },
+  rawRow: { flexDirection: 'row', gap: space.md },
+  rawKey: { width: 130 },
 });

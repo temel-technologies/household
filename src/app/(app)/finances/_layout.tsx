@@ -22,8 +22,8 @@ function FinanceFab() {
   const pathname = usePathname();
   const { accounts, envelopes } = useFinance();
   // on an account page, upload straight into that account
-  const accountId = /^\/finances\/(?!upload$|log$|apple-pay$|envelopes$|envelope\/|edit\/)([^/]+)$/.exec(pathname)?.[1];
-  if (pathname !== '/finances' && pathname !== '/finances/envelopes' && !accountId) return null;
+  const accountId = /^\/finances\/(?!upload$|log$|apple-pay$|accounts$|income$|income\/|envelopes$|envelope\/|edit\/)([^/]+)$/.exec(pathname)?.[1];
+  if (pathname !== '/finances' && pathname !== '/finances/envelopes' && pathname !== '/finances/accounts' && !accountId) return null;
 
   const upload: FabAction = {
     label: 'Upload statement',
@@ -40,6 +40,11 @@ function FinanceFab() {
     icon: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
     onPress: () => router.push('/finances/log'),
   };
+  const addIncome: FabAction = {
+    label: 'Expected income',
+    icon: { ios: 'dollarsign.circle', android: 'payments', web: 'payments' },
+    onPress: () => router.push({ pathname: '/finances/income/[id]', params: { id: 'new' } }),
+  };
   const addAccount: FabAction = {
     label: 'Add account',
     icon: { ios: 'building.columns', android: 'account_balance', web: 'account_balance' },
@@ -49,7 +54,7 @@ function FinanceFab() {
   // the last item sits right above the +, so it's the one closest to the thumb
   const actions = accountId
     ? [newEnvelope, addAccount, ...(envelopes.length ? [logPurchase] : []), upload]
-    : [addAccount, ...(accounts.length ? [upload] : []), ...(envelopes.length ? [logPurchase] : []), newEnvelope];
+    : [addAccount, addIncome, ...(accounts.length ? [upload] : []), ...(envelopes.length ? [logPurchase] : []), newEnvelope];
 
   return <FabMenu label="Add to finances" actions={actions} />;
 }

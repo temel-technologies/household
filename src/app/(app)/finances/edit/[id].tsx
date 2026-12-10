@@ -9,7 +9,7 @@ import { useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
 import { usePalette } from '@/theme';
 
-const KINDS: FinanceAccount['kind'][] = ['chequing', 'savings', 'credit_card', 'other'];
+const KINDS: FinanceAccount['kind'][] = ['chequing', 'savings', 'credit_card', 'investment', 'other'];
 
 export default function AccountEditor() {
   const p = usePalette();
@@ -32,7 +32,7 @@ export default function AccountEditor() {
 
   if (existing && !canEdit(existing)) {
     return (
-      <Screen header={<PageHeader title={existing.name} back={{ label: 'Finances', onPress: () => backTo('/finances') }} />}>
+      <Screen header={<PageHeader title={existing.name} back={{ label: 'Accounts', onPress: () => backTo('/finances/accounts') }} />}>
         <Text color={p.textMuted}>This is {partner?.display_name ?? 'your partner'}’s personal account, so only they can change it.</Text>
       </Screen>
     );
@@ -66,11 +66,17 @@ export default function AccountEditor() {
         <PageHeader
           eyebrow={existing ? 'Edit account' : 'New account'}
           title={name.trim() || 'Untitled'}
-          back={{ label: 'Finances', onPress: () => backTo('/finances') }}
+          back={{ label: 'Accounts', onPress: () => backTo('/finances/accounts') }}
         />
       }>
-      <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Joint chequing, Jon's Visa" autoFocus={!existing} />
-      <FormRow label="Type" hint="Credit card statements are read with purchases as money out and payments as money in.">
+      <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Joint chequing, Jon's Visa, TFSA" autoFocus={!existing} />
+      <FormRow
+        label="Type"
+        hint={
+          kind === 'investment'
+            ? 'For a TFSA, RRSP, FHSA or other investment account. Money moved in counts as a contribution; buying and selling inside it isn’t spending.'
+            : 'Credit card statements are read with purchases as money out and payments as money in.'
+        }>
         <ChipGroup value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k, label: ACCOUNT_KIND_LABEL[k] }))} />
       </FormRow>
       <Field label="Bank (optional)" value={institution} onChangeText={setInstitution} placeholder="e.g. Wealthsimple, TD, RBC" />
@@ -78,11 +84,17 @@ export default function AccountEditor() {
         label="What it's for (optional)"
         value={purpose}
         onChangeText={setPurpose}
-        placeholder={kind === 'credit_card' ? 'e.g. Everyday spending, all bills go here' : 'e.g. Transportation: gas, parking, car insurance'}
+        placeholder={
+          kind === 'credit_card'
+            ? 'e.g. Everyday spending, all bills go here'
+            : kind === 'investment'
+              ? 'e.g. TFSA, long-term savings'
+              : 'e.g. Transportation: gas, parking, car insurance'
+        }
         multiline
       />
 
-      {kind !== 'credit_card' ? (
+      {kind !== 'credit_card' && kind !== 'investment' ? (
         <Text variant="caption" color={p.textMuted}>
           Envelopes (Gas, Parking, Insurance…) are set up on the Envelopes page, where you pick which accounts back each one. One account can back
           several envelopes, and an envelope can use more than one account (like an old and a new Dates account).
@@ -124,7 +136,7 @@ export default function AccountEditor() {
           onPress={async () => {
             if (!confirmDelete) return setConfirmDelete(true);
             await deleteAccount(existing.id);
-            backTo('/finances');
+            backTo('/finances/accounts');
           }}
         />
       ) : null}

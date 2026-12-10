@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { EnvelopeRow } from '@/components/finance/envelope-row';
+import { EnvelopeList, EnvelopeSearch, matchesEnvelope } from '@/components/finance/envelope-row';
 import { ToSortBanner } from '@/components/finance/to-sort';
 import { AccountLink } from '@/components/finance/parts';
 import { Button, Card, Empty, Icon, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
@@ -24,6 +24,7 @@ export default function Envelopes() {
   const p = usePalette();
   const { today } = useHousehold();
   const [monthPick, setMonth] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const { loading, accounts, transactions, pending, pendingTxns, dismissPending, splitsFor, envelopes, envelopeLinks, envelopeCtx, fundRules, setFundRule, accountById, envelopeById } = useFinance();
 
   if (loading && !accounts.length) return <Loading />;
@@ -42,7 +43,7 @@ export default function Envelopes() {
 
   // group envelopes under the account they're paid from
   const groups = new Map<string | null, typeof envelopes>();
-  for (const e of envelopes) {
+  for (const e of envelopes.filter((x) => matchesEnvelope(x, query))) {
     const acct = payingAccount(e.id, envelopeLinks);
     groups.set(acct, [...(groups.get(acct) ?? []), e]);
   }
@@ -75,7 +76,14 @@ export default function Envelopes() {
           <Button title="Create your first envelope" onPress={() => router.push({ pathname: '/finances/envelope/[id]', params: { id: 'new' } })} />
         </>
       ) : (
-        ordered.map(([accountId, list]) => {
+        <EnvelopeSearch value={query} onChange={setQuery} />
+      )}
+      {envelopes.length && query && !ordered.length ? (
+        <Text variant="caption" color={p.textMuted}>
+          No envelopes match “{query}”.
+        </Text>
+      ) : null}
+      {ordered.map(([accountId, list]) => {
           const account = accountById(accountId);
           const total = list.reduce((s, e) => s + (spend.get(e.id)?.cents ?? 0), 0);
           const budget = list.reduce((s, e) => s + (e.monthly_budget_cents ?? 0), 0);
@@ -94,15 +102,12 @@ export default function Envelopes() {
                   {account.purpose}
                 </Text>
               ) : null}
-              {list.map((e) => (
-                <EnvelopeRow key={e.id} envelope={e} spend={spend.get(e.id)} />
-              ))}
+              <EnvelopeList envelopes={list} spend={spend} />
             </Section>
           );
-        })
-      )}
+        })}
 
-      {unassigned ? (
+      {unassigned && !query ? (
         <Card style={{ borderColor: p.warn }}>
           <Text variant="label" color={p.warn}>
             {formatMoney(unassigned.cents)} not in an envelope this month
@@ -134,7 +139,7 @@ export default function Envelopes() {
                   {splitsFor(`pending:${x.id}`)
                     ? `split: ${splitsFor(`pending:${x.id}`)!.map((s) => `${envelopeById(s.envelopeId)?.name ?? '?'} ${formatMoney(s.cents)}`).join(' + ')}`
                     : envelopeById(x.envelope_id)
-                      ? `✉ ${envelopeById(x.envelope_id)!.name}`
+                      ? envelopeById(x.envelope_id)!.name
                       : 'to sort — tap to pick an envelope'}
                 </Text>
               </Pressable>
@@ -163,7 +168,7 @@ export default function Envelopes() {
             </Text>
             <Icon name={{ ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' }} size={14} color={p.textMuted} />
             <Text variant="label" color={p.accent} numberOfLines={1} style={styles.flex}>
-              ✉ {envelopeById(r.envelope_id)?.name ?? 'Deleted envelope'}
+              {envelopeById(r.envelope_id)?.name ?? 'Deleted envelope'}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel={`Remove rule for ${r.pattern}`} hitSlop={8} onPress={() => setFundRule('merchant', r.pattern, null)}>
               <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={16} color={p.textMuted} />
@@ -172,11 +177,11 @@ export default function Envelopes() {
         ))}
       </Section>
 
-      {accounts.some((a) => a.kind !== 'credit_card' && !envelopeLinks.some((l) => l.account_id === a.id)) ? (
+      {accounts.some((a) => a.kind !== 'credit_card' && a.kind !== 'investment' && !envelopeLinks.some((l) => l.account_id === a.id)) ? (
         <Text variant="caption" color={p.textFaint}>
           Accounts not behind any envelope yet:{' '}
           {accounts
-            .filter((a) => a.kind !== 'credit_card' && !envelopeLinks.some((l) => l.account_id === a.id))
+            .filter((a) => a.kind !== 'credit_card' && a.kind !== 'investment' && !envelopeLinks.some((l) => l.account_id === a.id))
             .map((a, i) => (
               <Text key={a.id} variant="caption" color={p.textFaint}>
                 {i ? ', ' : ''}

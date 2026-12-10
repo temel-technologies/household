@@ -111,7 +111,7 @@ export default function LogPurchase() {
             done.lines.map((l) => (
               <View key={l.name} style={styles.doneLine}>
                 <Text variant="label" style={styles.flex}>
-                  ✉ {l.name}
+                  {l.name}
                   {done.lines.length > 1 ? <Text color={p.textMuted}> · {formatMoney(l.cents)}</Text> : null}
                 </Text>
                 {l.left !== null ? (

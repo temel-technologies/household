@@ -3,6 +3,8 @@ import { createContext, PropsWithChildren, useCallback, useContext, useEffect, u
 import { findTransferPairs, Txn } from '@/lib/finance/analysis';
 import { CategoryRule, merchantKey } from '@/lib/finance/categories';
 import { Envelope, EnvelopeAccount, EnvelopeContext, EnvTxn, FundRule, SplitPart } from '@/lib/finance/envelopes';
+import { IncomeSource } from '@/lib/finance/income';
+import { contributionRow } from '@/lib/finance/investments';
 import { matchPending, Pending, pendingAsTxns } from '@/lib/finance/pending';
 import { AccountKind, ParsedStatement, parseStatement, TxnKind } from '@/lib/finance/statement';
 import { supabase } from '@/lib/supabase';
@@ -50,6 +52,9 @@ export type Transaction = Txn & {
   note: string | null;
   /** put in a different envelope than its rules say */
   envelope_id: string | null;
+  /** the row as it was in the uploaded CSV (null for rows imported before this was kept) */
+  raw_line: string | null;
+  created_at: string;
 };
 
 export type EnvelopeDraft = {
@@ -60,6 +65,8 @@ export type EnvelopeDraft = {
   primaryAccountId: string | null;
   categories: string[];
 };
+
+export type IncomeDraft = Omit<IncomeSource, 'id'>;
 
 export type ImportPreview = { parsed: ParsedStatement; duplicates: number; filename: string };
 
@@ -107,6 +114,17 @@ type FinanceState = {
   previewImport: (account: FinanceAccount, text: string, filename: string) => ImportPreview;
   importStatement: (account: FinanceAccount, preview: ImportPreview) => Promise<{ added: number; paired: number }>;
   deleteStatement: (id: string) => Promise<void>;
+  /** delete one transaction; a purchase logged at the till that matched it is dismissed too, so it doesn't count again */
+  deleteTransaction: (id: string) => Promise<void>;
+  /** expected income: paycheques, top-ups, vests… with their schedules */
+  incomeSources: IncomeSource[];
+  saveIncomeSource: (draft: IncomeDraft, id?: string) => Promise<string>;
+  deleteIncomeSource: (id: string) => Promise<void>;
+  /** add a contribution (or withdrawal) to an investment account by hand; it links to the matching transfer on `fromAccountId` if there is one */
+  addContribution: (
+    account: FinanceAccount,
+    c: { cents: number; date: string; withdrawal: boolean; fromAccountId: string | null; note: string | null },
+  ) => Promise<void>;
   setCategory: (t: Transaction, category: string, applyToMerchant: boolean) => Promise<number>;
 };
 
@@ -132,18 +150,19 @@ export function FinanceProvider({ children }: PropsWithChildren) {
   const [envelopes, setEnvelopes] = useState<Envelope[]>([]);
   const [envelopeLinks, setEnvelopeLinks] = useState<EnvelopeAccount[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [incomeSources, setIncomeSources] = useState<IncomeSource[]>([]);
   const [splitRows, setSplitRows] = useState<{ pending_id: string | null; txn_id: string | null; envelope_id: string; amount_cents: number }[]>([]);
 
   const fetchAll = useCallback(async () => {
     if (!hid) return { accounts: [], transactions: [] as Transaction[], pending: [] as Pending[], splits: [] as { pending_id: string | null; txn_id: string | null; envelope_id: string; amount_cents: number }[] };
     const since = new Date();
     since.setMonth(since.getMonth() - HISTORY_MONTHS);
-    const [a, s, t, r, fr, en, el, pe, sp] = await Promise.all([
+    const [a, s, t, r, fr, en, el, pe, sp, inc] = await Promise.all([
       supabase.from('finance_accounts').select('*').eq('household_id', hid).order('created_at'),
       supabase.from('finance_statements').select('*').eq('household_id', hid).order('period_start', { ascending: false }),
       supabase
         .from('finance_transactions')
-        .select('id,account_id,statement_id,txn_date,posted_date,description,amount_cents,balance_cents,currency,raw_type,kind,category,transfer_pair_id,note,envelope_id')
+        .select('id,account_id,statement_id,txn_date,posted_date,description,amount_cents,balance_cents,currency,raw_type,kind,category,transfer_pair_id,note,envelope_id,raw_line,created_at')
         .eq('household_id', hid)
         .gte('txn_date', since.toISOString().slice(0, 10))
         .order('txn_date', { ascending: false })
@@ -159,8 +178,14 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         .gte('purchase_date', since.toISOString().slice(0, 10))
         .order('created_at', { ascending: false }),
       supabase.from('finance_splits').select('pending_id,txn_id,envelope_id,amount_cents').eq('household_id', hid),
+      supabase
+        .from('finance_income_sources')
+        .select('id,name,amount_cents,schedule,start_date,days_of_month,end_date,owner_id,account_id')
+        .eq('household_id', hid)
+        .order('name'),
     ]);
-    for (const x of [a, s, t, r, fr, en, el, pe, sp]) if (x.error) throw x.error;
+    for (const x of [a, s, t, r, fr, en, el, pe, sp, inc]) if (x.error) throw x.error;
+    setIncomeSources((inc.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents) })) as IncomeSource[]);
     const txns = (t.data ?? []).map((x) => ({ ...x, amount_cents: Number(x.amount_cents), balance_cents: x.balance_cents === null ? null : Number(x.balance_cents) })) as Transaction[];
     setAccounts(a.data as FinanceAccount[]);
     setStatements(s.data as Statement[]);
@@ -521,10 +546,68 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         await refresh();
       },
 
+      incomeSources,
+
+      saveIncomeSource: async (draft, id) => {
+        if (!hid) throw new Error('No household');
+        const row = {
+          ...draft,
+          name: draft.name.trim(),
+          days_of_month: draft.schedule === 'semimonthly' || draft.schedule === 'monthly' ? draft.days_of_month : null,
+        };
+        const q = id
+          ? supabase.from('finance_income_sources').update(row).eq('id', id).select('id').single()
+          : supabase.from('finance_income_sources').insert({ ...row, household_id: hid }).select('id').single();
+        const { data, error: e } = await q;
+        if (e) throw e;
+        await refresh();
+        return data.id as string;
+      },
+
+      deleteIncomeSource: async (id) => {
+        const { error: e } = await supabase.from('finance_income_sources').delete().eq('id', id);
+        if (e) throw e;
+        await refresh();
+      },
+
+      addContribution: async (account, c) => {
+        if (!hid) throw new Error('No household');
+        const from = accounts.find((a) => a.id === c.fromAccountId);
+        const { error: e } = await supabase.from('finance_transactions').insert({
+          ...contributionRow({ cents: c.cents, date: c.date, withdrawal: c.withdrawal, fromName: from?.name, note: c.note }),
+          household_id: hid,
+          account_id: account.id,
+          statement_id: null,
+          currency: account.currency,
+          dedupe_key: `manual:${Date.now()}:${Math.random().toString(36).slice(2)}`,
+        });
+        if (e) throw e;
+        // link it to the transfer out of (or into) the other account when that's already uploaded
+        const fresh = await fetchAll();
+        if (await pairTransfers(fresh.transactions)) await fetchAll();
+      },
+
+      deleteTransaction: async (id) => {
+        // the matched pending purchase would otherwise reopen (matched_txn_id → null) and count twice
+        const { error: pe } = await supabase.from('finance_pending').update({ dismissed: true }).eq('matched_txn_id', id);
+        if (pe) throw pe;
+        const { error: e } = await supabase.from('finance_transactions').delete().eq('id', id);
+        if (e) throw e;
+        await refresh();
+      },
+
       setCategory: async (t, category, applyToMerchant) => {
         if (!hid) throw new Error('No household');
         const kindFor = (x: Transaction): TxnKind =>
-          category === 'Transfer' ? 'transfer' : category === 'Income' ? 'income' : x.kind === 'transfer' || x.kind === 'income' ? spendKind(x) : x.kind;
+          category === 'Transfer'
+            ? 'transfer'
+            : category === 'Income'
+              ? 'income'
+              : category === 'Investing'
+                ? 'trade'
+                : x.kind === 'transfer' || x.kind === 'income' || x.kind === 'trade'
+                  ? spendKind(x)
+                  : x.kind;
 
         const { error: e } = await supabase
           .from('finance_transactions')
@@ -566,7 +649,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         return changed;
       },
     };
-  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending]);
+  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, incomeSources, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending]);
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
 }

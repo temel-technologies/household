@@ -47,7 +47,7 @@ export function totals(txns: Txn[]): Totals {
     else if (x.kind === 'transfer') {
       if (x.amount_cents > 0) t.transfersIn += x.amount_cents;
       else t.transfersOut += -x.amount_cents;
-    } else t.spending += -x.amount_cents;
+    } else if (x.kind !== 'trade') t.spending += -x.amount_cents;
     t.net += x.amount_cents;
   }
   return t;

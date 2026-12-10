@@ -15,13 +15,14 @@ export const CATEGORIES = [
   'Fees & Interest',
   'Income',
   'Transfer',
+  'Investing',
   'Other',
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number] | string;
 
 /** Categories that are about moving or earning money rather than spending it. */
-export const NON_SPEND_CATEGORIES = new Set(['Income', 'Transfer']);
+export const NON_SPEND_CATEGORIES = new Set(['Income', 'Transfer', 'Investing']);
 
 const COLORS: Record<string, string> = {
   Housing: '#7C5CBF',
@@ -38,6 +39,7 @@ const COLORS: Record<string, string> = {
   'Fees & Interest': '#8A7F72',
   Income: '#2F7D5B',
   Transfer: '#7A8490',
+  Investing: '#4F7CAC',
   Other: '#9A948A',
 };
 

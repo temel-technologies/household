@@ -6,7 +6,7 @@ import { ACCOUNT_KIND_LABEL } from '@/components/finance/parts';
 import { Banner, Button, Card, ChipGroup, Field, FormRow, Icon, PageHeader, Screen, Text } from '@/components/ui';
 import { toCents } from '@/lib/finance/statement';
 import { CATEGORIES, categoryColor, NON_SPEND_CATEGORIES } from '@/lib/finance/categories';
-import { backTo } from '@/lib/navigation';
+import { backTo, closeTo } from '@/lib/navigation';
 import { useFinance } from '@/providers/finance';
 import { radius, space, usePalette } from '@/theme';
 
@@ -30,7 +30,7 @@ export default function EnvelopeEditor() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const bankAccounts = accounts.filter((a) => a.kind !== 'credit_card');
+  const bankAccounts = accounts.filter((a) => a.kind !== 'credit_card' && a.kind !== 'investment');
   const budgetCents = budget.trim() === '' ? null : toCents(budget);
   const valid = name.trim().length > 0 && (budget.trim() === '' || (budgetCents !== null && budgetCents >= 0));
 
@@ -44,7 +44,7 @@ export default function EnvelopeEditor() {
         { name, purpose: purpose || null, monthly_budget_cents: budgetCents, accountIds, primaryAccountId: primary || null, categories },
         existing?.id,
       );
-      backTo('/finances/envelopes');
+      closeTo('/finances/envelopes');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -57,7 +57,7 @@ export default function EnvelopeEditor() {
         <PageHeader
           eyebrow={existing ? 'Edit envelope' : 'New envelope'}
           title={name.trim() || 'Untitled'}
-          back={{ label: 'Envelopes', onPress: () => backTo('/finances/envelopes') }}
+          back={{ label: 'Back', onPress: () => closeTo('/finances/envelopes') }}
         />
       }>
       <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. Gas, Parking, Car insurance, Dates" autoFocus={!existing} />

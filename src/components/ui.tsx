@@ -158,7 +158,7 @@ export function Section({
   const p = usePalette();
   if (accent) {
     return (
-      <View style={[styles.box, { borderColor: p.border, borderLeftColor: accent, backgroundColor: `${accent}12` }]}>
+      <View style={[styles.box, { borderColor: p.border, backgroundColor: `${accent}12` }]}>
         <View style={styles.sectionHeader}>
           <View style={styles.boxTitle}>
             <View style={[styles.boxDot, { backgroundColor: accent }]} />
@@ -598,7 +598,6 @@ const styles = StyleSheet.create({
   sectionBody: { gap: space.sm },
   box: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderLeftWidth: 4,
     borderRadius: radius.lg,
     padding: space.md,
     gap: space.sm,

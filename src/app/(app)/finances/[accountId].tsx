@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ACCOUNT_KIND_LABEL, BacksEnvelopes, CategoryBars, OwnerBadge, TxnList } from '@/components/finance/parts';
+import { ContributionsCard } from '@/components/finance/investments';
 import { SettlementCard } from '@/components/finance/settlement';
 import { StatementUploader } from '@/components/finance/statement-uploader';
 import { Button, Card, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
@@ -27,7 +28,7 @@ export default function AccountPage() {
     return loading ? (
       <Loading />
     ) : (
-      <Screen header={<PageHeader title="Account not found" back={{ label: 'Finances', onPress: () => backTo('/finances') }} />}>
+      <Screen header={<PageHeader title="Account not found" back={{ label: 'Accounts', onPress: () => backTo('/finances/accounts') }} />}>
         <Text color={p.textMuted}>It may have been deleted, or it’s a personal account you can’t see.</Text>
       </Screen>
     );
@@ -36,6 +37,7 @@ export default function AccountPage() {
   const editable = canEdit(account);
   const mine = statements.filter((s) => s.account_id === account.id);
   const isCard = account.kind === 'credit_card';
+  const isInvestment = account.kind === 'investment';
   const statementId = statementPick ?? (isCard && mine[0] ? mine[0].id : 'all');
   const selected = mine.find((s) => s.id === statementId);
   const txns = transactions.filter((t) => t.account_id === account.id && (statementId === 'all' || t.statement_id === statementId));
@@ -49,7 +51,7 @@ export default function AccountPage() {
         <PageHeader
           eyebrow={`${ACCOUNT_KIND_LABEL[account.kind]}${account.institution ? ` · ${account.institution}` : ''}`}
           title={account.name}
-          back={{ label: 'Finances', onPress: () => backTo('/finances') }}
+          back={{ label: 'Accounts', onPress: () => backTo('/finances/accounts') }}
           right={
             editable ? (
               <Button small kind="secondary" title="Edit" onPress={() => router.push({ pathname: '/finances/edit/[id]', params: { id: account.id } })} />
@@ -67,6 +69,8 @@ export default function AccountPage() {
           </Text>
         ) : null}
       </View>
+
+      {isInvestment ? <ContributionsCard account={account} editable={editable} /> : null}
 
       {editable ? <StatementUploader account={account} onImported={() => setStatementId('all')} /> : null}
 
@@ -92,11 +96,13 @@ export default function AccountPage() {
 
       {txns.length ? (
         <>
+          {isInvestment ? null : (
           <View style={styles.stats}>
             <Mini label="Spent" value={formatMoney(sums.spending)} />
             <Mini label="Money in" value={formatMoney(sums.income + sums.transfersIn)} color={p.done} />
             <Mini label="Transferred out" value={formatMoney(sums.transfersOut)} />
           </View>
+          )}
 
           {isCard ? (
             selected ? (
@@ -108,12 +114,14 @@ export default function AccountPage() {
             )
           ) : null}
 
+          {isInvestment ? null : (
           <Card>
             <Text variant="heading" color={p.textMuted}>
               {selected ? 'Statement breakdown' : 'Spending by category'}
             </Text>
             <CategoryBars rows={breakdown} selected={category} onSelect={setCategory} />
           </Card>
+          )}
 
           <Section
             title={category ? `${category} transactions` : 'Transactions'}
