@@ -85,11 +85,30 @@ export function Screen({
   );
 }
 
-export function PageHeader({ eyebrow, title, right }: { eyebrow?: string; title: string; right?: ReactNode }) {
+export function PageHeader({
+  eyebrow,
+  title,
+  right,
+  back,
+}: {
+  eyebrow?: string;
+  title: string;
+  right?: ReactNode;
+  /** shows "‹ label" above the title that goes back (or to `back.href` when opened directly) */
+  back?: { label: string; onPress: () => void };
+}) {
   const p = usePalette();
   return (
     <View style={styles.pageHeader}>
       <View style={styles.flex}>
+        {back ? (
+          <Pressable accessibilityRole="link" onPress={back.onPress} hitSlop={8} style={styles.back}>
+            <Icon name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={16} color={p.accent} />
+            <Text variant="label" color={p.accent}>
+              {back.label}
+            </Text>
+          </Pressable>
+        ) : null}
         {eyebrow ? (
           <Text variant="heading" color={p.textMuted}>
             {eyebrow}
@@ -441,6 +460,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { flexGrow: 1, alignItems: 'center' },
   screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 112, gap: space.xl },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: space.sm, alignSelf: 'flex-start' },
   pageHeader: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
   section: { gap: space.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },

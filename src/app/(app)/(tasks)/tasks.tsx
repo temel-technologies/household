@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, Button, EffortPips, Empty, PageHeader, Screen, Section, Text } from '@/components/ui';
 import { describeRule, Frequency } from '@/lib/recurrence';
 import type { Task } from '@/lib/types';
+import { backTo } from '@/lib/navigation';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
 
@@ -33,8 +34,8 @@ export default function Tasks() {
       header={
         <PageHeader
           eyebrow={`${active.length} tasks · ~${Math.round(weeklyLoad)} pts/week`}
-          title="Tasks"
-          right={<Button small title="New" icon={{ ios: 'plus', android: 'add', web: 'add' }} onPress={() => router.push({ pathname: '/task/[id]', params: { id: 'new' } })} />}
+          title="All tasks"
+          back={{ label: 'Tasks', onPress: () => backTo('/') }}
         />
       }>
       {active.length === 0 ? <Empty title="No tasks yet" body="Start from the starter list or create your own." /> : null}

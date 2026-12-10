@@ -7,6 +7,7 @@ import { Avatar, Button, EffortPips, Empty, Icon, PageHeader, Screen, Section, S
 import { addDays, formatShort, relativeDayInline } from '@/lib/dates';
 import { Item, planView } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
+import { backTo } from '@/lib/navigation';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
 
@@ -88,7 +89,7 @@ export default function Plan() {
   });
 
   return (
-    <Screen header={<PageHeader eyebrow={formatShort(date)} title={`Plan ${which}`} />}>
+    <Screen header={<PageHeader eyebrow={formatShort(date)} title={`Plan ${which}`} back={{ label: 'Tasks', onPress: () => backTo('/') }} />}>
       <Segmented
         value={which}
         onChange={setWhich}
