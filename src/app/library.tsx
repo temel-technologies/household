@@ -1,8 +1,9 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, EffortPips, Icon, PageHeader, Screen, Section, Text } from '@/components/ui';
+import { closeTo } from '@/lib/navigation';
 import { STARTER_TASKS, TaskTemplate } from '@/lib/defaults';
 import { describeRule } from '@/lib/recurrence';
 import { useHousehold } from '@/providers/household';
@@ -31,7 +32,7 @@ export default function Library() {
     setBusy(true);
     await addTemplates(available.filter((t) => selected.has(t.title)));
     setBusy(false);
-    router.back();
+    closeTo('/');
   };
 
   return (
@@ -40,7 +41,7 @@ export default function Library() {
         <PageHeader
           eyebrow={first ? 'Step 2 of 2' : 'Starter tasks'}
           title="Pick your chores"
-          right={<Button small kind="secondary" title={first ? 'Skip' : 'Close'} onPress={() => router.back()} />}
+          right={<Button small kind="secondary" title={first ? 'Skip' : 'Close'} onPress={() => closeTo('/')} />}
         />
       }>
       <Text color={p.textMuted}>Sensible defaults to start from. You can change timing and effort on any of them later.</Text>

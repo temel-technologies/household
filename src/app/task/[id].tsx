@@ -1,8 +1,9 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Banner, Button, Card, ChipGroup, Field, FormRow, PageHeader, Screen, Text } from '@/components/ui';
+import { closeTo } from '@/lib/navigation';
 import { addDays, ISODate, WEEKDAY_SHORT } from '@/lib/dates';
 import { defaultRemindDays, EFFORT_LABEL } from '@/lib/defaults';
 import {
@@ -44,6 +45,8 @@ export default function TaskEditor() {
   const [busy, setBusy] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // titles added in this visit; the form stays open after each one so you can keep going
+  const [added, setAdded] = useState<string[]>([]);
 
   const chooseFrequency = (f: Frequency) => {
     setFrequency(f);
@@ -84,7 +87,15 @@ export default function TaskEditor() {
     };
     try {
       await saveTask(draft, existing?.id);
-      router.back();
+      if (!isNew) {
+        closeTo('/tasks');
+        return;
+      }
+      // keep timing, effort and assignee (handy for similar chores); clear the text
+      setAdded((prev) => [...prev, draft.title]);
+      setTitle('');
+      setNotes('');
+      setBusy(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -98,12 +109,38 @@ export default function TaskEditor() {
     <Screen
       header={
         <PageHeader
-          eyebrow={isNew ? 'New task' : 'Edit task'}
-          title={title.trim() || 'Untitled'}
-          right={<Button small kind="secondary" title="Cancel" onPress={() => router.back()} />}
+          eyebrow={isNew ? (added.length ? `New task · ${added.length} added` : 'New task') : 'Edit task'}
+          title={title.trim() || (added.length ? 'Next task' : 'Untitled')}
+          right={
+            <Button
+              small
+              kind={added.length ? 'primary' : 'secondary'}
+              title={added.length ? 'Done' : 'Cancel'}
+              onPress={() => closeTo('/tasks')}
+            />
+          }
         />
       }>
-      <Field label="Task" value={title} onChangeText={setTitle} placeholder="e.g. Change bed sheets" autoFocus={isNew} />
+      {added.length ? (
+        <Banner
+          title={`Added “${added[added.length - 1]}”`}
+          body={
+            added.length > 1
+              ? `Also added: ${added.slice(0, -1).join(', ')}. Type the next one, or tap Done.`
+              : 'Type the next one, or tap Done. Timing and effort are kept from the last task.'
+          }
+        />
+      ) : null}
+      <Field
+        key={`title-${added.length}`}
+        label="Task"
+        value={title}
+        onChangeText={setTitle}
+        placeholder={added.length ? 'Next task…' : 'e.g. Change bed sheets'}
+        autoFocus={isNew}
+        returnKeyType="done"
+        onSubmitEditing={title.trim() && datesValid && !busy ? save : undefined}
+      />
 
       <FormRow label="Effort" hint={`${EFFORT_LABEL[effort]} — counts as ${effort} point${effort === 1 ? '' : 's'} in the log.`}>
         <ChipGroup value={effort} onChange={chooseEffort} options={[1, 2, 3, 4, 5].map((e) => ({ value: e, label: `${e} · ${EFFORT_LABEL[e]}` }))} />
@@ -210,7 +247,7 @@ export default function TaskEditor() {
           onPress={async () => {
             if (!confirmArchive) return setConfirmArchive(true);
             await archiveTask(existing.id);
-            router.back();
+            closeTo('/tasks');
           }}
         />
       ) : null}
