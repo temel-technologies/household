@@ -22,8 +22,9 @@ Created against the **local** Supabase only (it doesn't exist anywhere else):
 | --- | --- | --- |
 | Alex | `alex@household.test` | `localdev123` |
 | Sam | `sam@household.test` | `localdev123` |
+| Robin | `robin@household.test` | `localdev123` |
 
-Sam is already in Alex's household (used to check that personal finance accounts stay private).
+Sam is already in Alex's household (used to check that personal finance accounts stay private). Robin has a household of their own with no finance accounts (used to check that envelopes work before any accounts are added).
 
 To test the partner flow with a fresh account, sign up a second account in another browser profile or a private window. On the onboarding screen, choose **Join your partner** and enter the invite code from Alex's Settings tab.
 

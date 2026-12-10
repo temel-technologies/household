@@ -82,7 +82,7 @@ export default function Envelopes() {
           return (
             <Section
               key={accountId ?? 'none'}
-              title={account ? `From ${account.name}` : 'No account yet'}
+              title={account ? `From ${account.name}` : 'No account linked'}
               action={
                 <Text variant="caption" color={p.textMuted}>
                   {formatMoney(total)}

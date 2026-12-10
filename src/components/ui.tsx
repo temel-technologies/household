@@ -1,5 +1,5 @@
 import { SymbolView } from 'expo-symbols';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -519,6 +519,64 @@ export function Fab({ label, onPress }: { label: string; onPress: () => void }) 
   );
 }
 
+export type FabAction = { label: string; icon: SymbolName; onPress: () => void };
+
+/** A + that opens a short list of actions above it; tap outside or the × to close. */
+export function FabMenu({ label, actions }: { label: string; actions: FabAction[] }) {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState(false);
+  const bottom = insets.bottom + space.xl;
+  return (
+    <>
+      {open ? (
+        <Pressable
+          accessibilityLabel="Close menu"
+          onPress={() => setOpen(false)}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.18)' }]}
+        />
+      ) : null}
+      {open ? (
+        <View style={[styles.fabMenu, { bottom: bottom + 56 + space.md }]}>
+          {actions.map((a) => (
+            <Pressable
+              key={a.label}
+              accessibilityRole="button"
+              onPress={() => {
+                setOpen(false);
+                a.onPress();
+              }}
+              style={({ pressed }) => [
+                styles.fabItem,
+                { backgroundColor: p.surface, borderColor: p.border },
+                pressed && { opacity: 0.7 },
+              ]}>
+              <Text variant="label">{a.label}</Text>
+              <Icon name={a.icon} size={18} color={p.accent} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={open ? 'Close menu' : label}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={({ pressed, hovered }) => [
+          styles.fab,
+          { backgroundColor: p.accent, bottom },
+          (pressed || hovered) && { transform: [{ scale: pressed ? 0.94 : 1.04 }] },
+        ]}>
+        <Icon
+          name={open ? { ios: 'xmark', android: 'close', web: 'close' } : { ios: 'plus', android: 'add', web: 'add' }}
+          size={26}
+          color={p.onAccent}
+        />
+      </Pressable>
+    </>
+  );
+}
+
 export function Loading() {
   const p = usePalette();
   return (
@@ -603,6 +661,21 @@ const styles = StyleSheet.create({
     padding: space.xl,
     alignItems: 'center',
     gap: space.xs,
+  },
+  fabMenu: { position: 'absolute', right: space.xl, alignItems: 'flex-end', gap: space.sm },
+  fabItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.sm + 2,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   fab: {
     position: 'absolute',

@@ -87,7 +87,7 @@ export default function EnvelopeEditor() {
             />
           ) : (
             <Text variant="caption" color={p.textMuted}>
-              Add your chequing and savings accounts first.
+              No bank accounts yet — that’s fine. The envelope works without one; link an account later to see which one pays for it.
             </Text>
           )}
         </FormRow>

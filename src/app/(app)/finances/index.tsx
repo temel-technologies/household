@@ -45,6 +45,37 @@ export default function FinancesOverview() {
   const older = idx >= 0 ? months[idx + 1] : months[0];
   const newer = idx > 0 ? months[idx - 1] : undefined;
 
+  const envelopeCard = (
+      <Card>
+        <View style={styles.cardHead}>
+          <Text variant="heading" color={p.textMuted} style={styles.flex}>
+            Envelopes
+          </Text>
+          {envelopes.length ? <Button small kind="secondary" title="Log purchase" onPress={() => router.push('/finances/log')} /> : null}
+          <Button small kind="ghost" title={envelopes.length ? 'All envelopes' : 'Set up envelopes'} onPress={() => router.push('/finances/envelopes')} />
+        </View>
+        {envelopes.length ? (
+          <>
+            {[...envelopes]
+              .sort((a, b) => (envSpend.get(b.id)?.cents ?? 0) - (envSpend.get(a.id)?.cents ?? 0))
+              .map((e) => (
+                <EnvelopeRow key={e.id} envelope={e} spend={envSpend.get(e.id)} />
+              ))}
+            {envSpend.get(null) ? (
+              <Text variant="caption" color={p.warn} style={{ fontWeight: '600' }}>
+                {formatMoney(envSpend.get(null)!.cents)} not in an envelope yet
+              </Text>
+            ) : null}
+          </>
+        ) : (
+          <Text variant="caption" color={p.textMuted}>
+            Envelopes (Gas, Parking, Insurance, Groceries…) show what each pot spent this month against its budget, and split your credit card bill
+            by the account that pays for each.
+          </Text>
+        )}
+      </Card>
+  );
+
   return (
     <Screen
       header={
@@ -69,6 +100,7 @@ export default function FinancesOverview() {
             body="Add your chequing, savings and credit cards, then upload CSV statements to see where the money goes."
           />
           <Button title="Add an account" onPress={() => router.push({ pathname: '/finances/edit/[id]', params: { id: 'new' } })} />
+          {envelopeCard}
         </>
       ) : (
         <>
@@ -106,34 +138,7 @@ export default function FinancesOverview() {
             ) : null}
           </Card>
 
-          <Card>
-            <View style={styles.cardHead}>
-              <Text variant="heading" color={p.textMuted} style={styles.flex}>
-                Envelopes
-              </Text>
-              {envelopes.length ? <Button small kind="secondary" title="Log purchase" onPress={() => router.push('/finances/log')} /> : null}
-              <Button small kind="ghost" title={envelopes.length ? 'All envelopes' : 'Set up envelopes'} onPress={() => router.push('/finances/envelopes')} />
-            </View>
-            {envelopes.length ? (
-              <>
-                {[...envelopes]
-                  .sort((a, b) => (envSpend.get(b.id)?.cents ?? 0) - (envSpend.get(a.id)?.cents ?? 0))
-                  .map((e) => (
-                    <EnvelopeRow key={e.id} envelope={e} spend={envSpend.get(e.id)} />
-                  ))}
-                {envSpend.get(null) ? (
-                  <Text variant="caption" color={p.warn} style={{ fontWeight: '600' }}>
-                    {formatMoney(envSpend.get(null)!.cents)} not in an envelope yet
-                  </Text>
-                ) : null}
-              </>
-            ) : (
-              <Text variant="caption" color={p.textMuted}>
-                Envelopes (Gas, Parking, Insurance, Groceries…) show what each pot spent this month against its budget, and split your credit card bill
-                by the account that pays for each.
-              </Text>
-            )}
-          </Card>
+          {envelopeCard}
 
           <Card>
             <Text variant="heading" color={p.textMuted}>
