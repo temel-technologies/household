@@ -5,7 +5,10 @@
  * A transaction lands in an envelope by, in order:
  *   1. its own override (envelope_id on the transaction)
  *   2. a merchant rule ("SAMPLE AUTO INSURANCE" → Insurance)
- *   3. a category rule (Gas & Transport → Gas)
+ *   3. a category rule, when only one envelope has the category (Gas & Transport → Gas). A category
+ *      can be in several envelopes (Dining → Dates, Shared dining); then spending straight from an
+ *      account goes to whichever of them that account backs, and anything else waits to be sorted
+ *      with those envelopes suggested (`categoryEnvelopes`)
  *   4. for spending made straight from a bank account, that account's only envelope
  */
 
@@ -66,13 +69,21 @@ export function resolveEnvelope(
     .filter((r) => r.rule_type === 'merchant' && d.includes(r.pattern.toUpperCase()))
     .sort((a, b) => b.pattern.length - a.pattern.length)[0];
   if (merchant) return { envelopeId: merchant.envelope_id, source: 'merchant' };
-  const category = ctx.rules.find((r) => r.rule_type === 'category' && r.pattern === t.category);
-  if (category) return { envelopeId: category.envelope_id, source: 'category' };
-  if (!ctx.cardIds.has(t.account_id)) {
-    const own = envelopesByAccount(ctx.links).get(t.account_id) ?? [];
-    if (own.length === 1) return { envelopeId: own[0], source: 'account' };
+  const byCategory = categoryEnvelopes(t.category, ctx);
+  if (byCategory.length === 1) return { envelopeId: byCategory[0], source: 'category' };
+  const own = ctx.cardIds.has(t.account_id) ? [] : (envelopesByAccount(ctx.links).get(t.account_id) ?? []);
+  if (byCategory.length > 1) {
+    // shared category: the account it was paid from can still settle it
+    const mine = byCategory.filter((id) => own.includes(id));
+    return mine.length === 1 ? { envelopeId: mine[0], source: 'account' } : { envelopeId: null, source: null };
   }
+  if (own.length === 1) return { envelopeId: own[0], source: 'account' };
   return { envelopeId: null, source: null };
+}
+
+/** Envelopes a category feeds (usually one; several when it's shared, like Dining → Dates and Shared dining). */
+export function categoryEnvelopes(category: string, ctx: Pick<EnvelopeContext, 'rules'>): string[] {
+  return ctx.rules.filter((r) => r.rule_type === 'category' && r.pattern === category).map((r) => r.envelope_id);
 }
 
 /** The account an envelope is paid from: its primary account, else its first linked account. */

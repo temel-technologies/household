@@ -6,7 +6,7 @@ import { Banner, Button, Card, ChipGroup, Field, Icon, Loading, PageHeader, Scre
 import { formatShort } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
 import { categorize } from '@/lib/finance/categories';
-import { budgetStatus, envelopeSpending, resolveEnvelope, SplitPart } from '@/lib/finance/envelopes';
+import { budgetStatus, categoryEnvelopes, envelopeSpending, resolveEnvelope, SplitPart } from '@/lib/finance/envelopes';
 import { parseAmount } from '@/lib/finance/pending';
 import { centsFromPercents, evenPercents, evenSplit } from '@/lib/finance/split';
 import { backTo } from '@/lib/navigation';
@@ -53,7 +53,10 @@ export default function LogPurchase() {
   const suggestion = merchant
     ? resolveEnvelope({ description: merchant, category: categorize(merchant) ?? 'Other', account_id: cardId, envelope_id: null }, envelopeCtx).envelopeId
     : null;
-  const ordered = [...envelopes].sort((a, b) => (a.id === suggestion ? -1 : b.id === suggestion ? 1 : 0));
+  // the suggestion first, then other envelopes that cover the merchant's category (a shared category like Dining)
+  const likely = merchant ? categoryEnvelopes(categorize(merchant) ?? 'Other', envelopeCtx) : [];
+  const rank = (id: string) => (id === suggestion ? 0 : likely.includes(id) ? 1 : 2);
+  const ordered = [...envelopes].sort((a, b) => rank(a.id) - rank(b.id));
 
   // this month's spending, leaving out the purchase being sorted (it's about to be re-counted)
   const month = today.slice(0, 7);

@@ -22,7 +22,7 @@ function FinanceFab() {
   const pathname = usePathname();
   const { accounts, envelopes } = useFinance();
   // on an account page, upload straight into that account
-  const accountId = /^\/finances\/(?!upload$|log$|apple-pay$|accounts$|income$|income\/|envelopes$|envelope\/|edit\/)([^/]+)$/.exec(pathname)?.[1];
+  const accountId = /^\/finances\/(?!upload$|log$|apple-pay$|accounts$|sort$|income$|income\/|envelopes$|envelope\/|edit\/)([^/]+)$/.exec(pathname)?.[1];
   if (pathname !== '/finances' && pathname !== '/finances/envelopes' && pathname !== '/finances/accounts' && !accountId) return null;
 
   const upload: FabAction = {

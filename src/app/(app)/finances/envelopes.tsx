@@ -109,12 +109,15 @@ export default function Envelopes() {
 
       {unassigned && !query ? (
         <Card style={{ borderColor: p.warn }}>
-          <Text variant="label" color={p.warn}>
-            {formatMoney(unassigned.cents)} not in an envelope this month
-          </Text>
+          <View style={styles.sortHead}>
+            <Text variant="label" color={p.warn} style={styles.flex}>
+              {formatMoney(unassigned.cents)} not in an envelope this month
+            </Text>
+            <Button small title="Sort" onPress={() => router.push('/finances/sort')} />
+          </View>
           <Text variant="caption" color={p.textMuted}>
-            {openCategories.length ? `Categories without an envelope: ${openCategories.join(', ')}. ` : ''}Open an envelope to add categories, or
-            tap a transaction to put it in one.
+            Sort them one tap each. Categories in no envelope yet: {openCategories.length ? openCategories.join(', ') : 'none'} — add them to an
+            envelope (or several) and they’ll be sorted or suggested for you.
           </Text>
         </Card>
       ) : null}
@@ -217,6 +220,7 @@ function MonthButton({ label, dir, disabled, onPress }: { label: string; dir: 'l
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  sortHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: -space.md },
   monthButton: { width: 30, height: 30, borderRadius: radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   merchant: {

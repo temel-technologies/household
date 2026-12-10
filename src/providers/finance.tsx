@@ -296,6 +296,17 @@ export function FinanceProvider({ children }: PropsWithChildren) {
     return pairs.length;
   }, []);
 
+  /** A merchant goes to one envelope: replace any rule it already has. */
+  const putMerchantRule = useCallback(
+    async (pattern: string, envelopeId: string) => {
+      const { error: de } = await supabase.from('finance_fund_rules').delete().eq('household_id', hid).eq('rule_type', 'merchant').eq('pattern', pattern);
+      if (de) throw de;
+      const { error: ie } = await supabase.from('finance_fund_rules').insert({ household_id: hid, rule_type: 'merchant', pattern, envelope_id: envelopeId });
+      if (ie) throw ie;
+    },
+    [hid],
+  );
+
   const value = useMemo<FinanceState>(() => {
     const splitMap = new Map<string, SplitPart[]>();
     for (const x of splitRows) {
@@ -350,23 +361,24 @@ export function FinanceProvider({ children }: PropsWithChildren) {
             .insert(draft.accountIds.map((account_id) => ({ envelope_id: envelopeId, account_id, is_primary: account_id === primary })));
           if (le) throw le;
         }
-        // categories: point the chosen ones here, release ones that were removed
+        // categories this envelope takes; other envelopes can take the same ones (Dining → Dates and Shared dining)
         const before = fundRules.filter((r) => r.rule_type === 'category' && r.envelope_id === envelopeId).map((r) => r.pattern);
         const removed = before.filter((c) => !draft.categories.includes(c));
+        const added = draft.categories.filter((c) => !before.includes(c));
         if (removed.length) {
           const { error: re } = await supabase
             .from('finance_fund_rules')
             .delete()
             .eq('household_id', hid)
             .eq('rule_type', 'category')
+            .eq('envelope_id', envelopeId)
             .in('pattern', removed);
           if (re) throw re;
         }
-        if (draft.categories.length) {
-          const { error: ue } = await supabase.from('finance_fund_rules').upsert(
-            draft.categories.map((pattern) => ({ household_id: hid, rule_type: 'category', pattern, envelope_id: envelopeId })),
-            { onConflict: 'household_id,rule_type,pattern' },
-          );
+        if (added.length) {
+          const { error: ue } = await supabase
+            .from('finance_fund_rules')
+            .insert(added.map((pattern) => ({ household_id: hid, rule_type: 'category', pattern, envelope_id: envelopeId })));
           if (ue) throw ue;
         }
         await refresh();
@@ -389,10 +401,10 @@ export function FinanceProvider({ children }: PropsWithChildren) {
             .eq('rule_type', ruleType)
             .eq('pattern', pattern);
           if (e) throw e;
-        } else {
-          const { error: e } = await supabase
-            .from('finance_fund_rules')
-            .upsert({ household_id: hid, rule_type: ruleType, pattern, envelope_id: envelopeId }, { onConflict: 'household_id,rule_type,pattern' });
+        } else if (ruleType === 'merchant') {
+          await putMerchantRule(pattern, envelopeId);
+        } else if (!fundRules.some((r) => r.rule_type === 'category' && r.pattern === pattern && r.envelope_id === envelopeId)) {
+          const { error: e } = await supabase.from('finance_fund_rules').insert({ household_id: hid, rule_type: 'category', pattern, envelope_id: envelopeId });
           if (e) throw e;
         }
         await refresh();
@@ -458,13 +470,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         if (!hid) throw new Error('No household');
         if (alwaysForMerchant && envelopeId) {
           // a merchant rule covers this one and every other transaction from the same place
-          const { error: e } = await supabase
-            .from('finance_fund_rules')
-            .upsert(
-              { household_id: hid, rule_type: 'merchant', pattern: merchantKey(t.description), envelope_id: envelopeId },
-              { onConflict: 'household_id,rule_type,pattern' },
-            );
-          if (e) throw e;
+          await putMerchantRule(merchantKey(t.description), envelopeId);
           envelopeId = null;
         }
         const { error: e } = await supabase.from('finance_transactions').update({ envelope_id: envelopeId }).eq('id', t.id);
@@ -692,7 +698,7 @@ export function FinanceProvider({ children }: PropsWithChildren) {
         return changed;
       },
     };
-  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, incomeSources, contributionYears, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending]);
+  }, [loading, error, accounts, statements, transactions, rules, fundRules, envelopes, envelopeLinks, pending, splitRows, incomeSources, contributionYears, hid, myId, refresh, fetchAll, pairTransfers, reconcilePending, putMerchantRule]);
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
 }

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { DateField } from '@/components/date-field';
-import { Banner, Button, Card, ChipGroup, Field, FormRow, PageHeader, Screen, Text, ToggleRow } from '@/components/ui';
+import { Banner, Button, Card, ChipGroup, Field, FormRow, Loading, PageHeader, Screen, Text, ToggleRow } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
 import { IncomeSchedule, monthlyEquivalent, paymentDates, SCHEDULE_LABEL } from '@/lib/finance/income';
@@ -29,8 +29,25 @@ const toDay = (v: string) => {
   return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
 };
 
+/** Waits for the source to load before building the form, so a direct link or refresh doesn't start it empty. */
+export default function IncomeEditorPage() {
+  const p = usePalette();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { loading, incomeSources } = useFinance();
+  if (id !== 'new' && !incomeSources.some((s) => s.id === id)) {
+    return loading ? (
+      <Loading />
+    ) : (
+      <Screen header={<PageHeader title="Income not found" back={{ label: 'Back', onPress: () => closeTo('/finances/income') }} />}>
+        <Text color={p.textMuted}>It may have been deleted.</Text>
+      </Screen>
+    );
+  }
+  return <IncomeEditor key={id} />;
+}
+
 /** Create or edit an expected income source: amount, schedule, whose it is and where it lands. */
-export default function IncomeEditor() {
+function IncomeEditor() {
   const p = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { today, me, members } = useHousehold();

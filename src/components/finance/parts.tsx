@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, Button, ChipGroup, Icon, Text, ToggleRow } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
 import { formatMoney, isSpending } from '@/lib/finance/analysis';
-import { resolveEnvelope } from '@/lib/finance/envelopes';
+import { categoryEnvelopes, resolveEnvelope } from '@/lib/finance/envelopes';
 import { CATEGORIES, categoryColor, merchantKey } from '@/lib/finance/categories';
 import { FinanceAccount, Transaction, useFinance } from '@/providers/finance';
 import { useHousehold } from '@/providers/household';
@@ -348,7 +348,11 @@ export function TxnRow({ txn, showAccount = false, envelopeOnly = false }: { txn
                       : 'Picked by hand.'
                     : byRules
                       ? `${byRules.name} is picked automatically from its ${current?.source === 'merchant' ? 'merchant' : current?.source === 'account' ? 'account' : 'category'}.`
-                      : 'No envelope yet. Pick one, or give its category an envelope on the Envelopes page.'}
+                      : categoryEnvelopes(category, envelopeCtx).length > 1
+                        ? `${category} is in ${categoryEnvelopes(category, envelopeCtx)
+                            .map((id) => envelopeById(id)?.name ?? '?')
+                            .join(', ')} — pick one.`
+                        : 'No envelope yet. Pick one, or give its category an envelope on the Envelopes page.'}
               </Text>
               {envelope && envelope !== byRulesId ? (
                 <ToggleRow

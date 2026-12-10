@@ -3,15 +3,32 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ACCOUNT_KIND_LABEL } from '@/components/finance/parts';
-import { Banner, Button, Card, ChipGroup, Field, FormRow, Icon, PageHeader, Screen, Text } from '@/components/ui';
+import { Banner, Button, Card, ChipGroup, Field, FormRow, Icon, Loading, PageHeader, Screen, Text } from '@/components/ui';
 import { toCents } from '@/lib/finance/statement';
 import { CATEGORIES, categoryColor, NON_SPEND_CATEGORIES } from '@/lib/finance/categories';
 import { backTo, closeTo } from '@/lib/navigation';
 import { useFinance } from '@/providers/finance';
 import { radius, space, usePalette } from '@/theme';
 
+/** Waits for the envelope to load before building the form, so a direct link or refresh doesn't start it empty. */
+export default function EnvelopeEditorPage() {
+  const p = usePalette();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { loading, envelopes } = useFinance();
+  if (id !== 'new' && !envelopes.some((e) => e.id === id)) {
+    return loading ? (
+      <Loading />
+    ) : (
+      <Screen header={<PageHeader title="Envelope not found" back={{ label: 'Back', onPress: () => closeTo('/finances/envelopes') }} />}>
+        <Text color={p.textMuted}>It may have been deleted.</Text>
+      </Screen>
+    );
+  }
+  return <EnvelopeEditor key={id} />;
+}
+
 /** Create or edit an envelope: name, purpose, monthly budget, the account(s) behind it and its categories. */
-export default function EnvelopeEditor() {
+function EnvelopeEditor() {
   const p = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { accounts, envelopes, envelopeLinks, fundRules, saveEnvelope, deleteEnvelope, envelopeById } = useFinance();
@@ -104,19 +121,21 @@ export default function EnvelopeEditor() {
 
       <Card>
         <FormRow
-          label="Categories that go in this envelope"
-          hint="Anything in these categories lands here automatically. A category can only be in one envelope — picking it here moves it.">
+          label="Categories this envelope covers"
+          hint="A category in only this envelope lands here automatically. A category in several envelopes (Dining for Dates and Shared dining) is suggested for each, and you pick one in To sort.">
           <MultiChips
             options={CATEGORIES.filter((c) => !NON_SPEND_CATEGORIES.has(c)).map((c) => {
-              const elsewhere = fundRules.find((r) => r.rule_type === 'category' && r.pattern === c && r.envelope_id !== existing?.id);
-              return { value: c, label: elsewhere ? `${c} (in ${envelopeById(elsewhere.envelope_id)?.name ?? '?'})` : c, color: categoryColor(c) };
+              const others = fundRules
+                .filter((r) => r.rule_type === 'category' && r.pattern === c && r.envelope_id !== existing?.id)
+                .map((r) => envelopeById(r.envelope_id)?.name ?? '?');
+              return { value: c, label: others.length ? `${c} (also ${others.join(', ')})` : c, color: categoryColor(c) };
             })}
             values={categories}
             onToggle={(v) => setCategories(toggle(categories, v))}
           />
         </FormRow>
         <Text variant="caption" color={p.textFaint}>
-          For one merchant inside a category (parking inside Gas & Transport), tap one of its transactions → Envelope → “Always for this merchant”.
+          To send one merchant somewhere specific (your work parking lot), tap one of its transactions, pick the envelope and turn on “Always put … in this envelope”.
         </Text>
       </Card>
 

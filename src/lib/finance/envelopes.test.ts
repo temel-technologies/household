@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { budgetStatus, EnvelopeContext, envelopeSpending, EnvTxn, payingAccount, resolveEnvelope, settleStatement } from './envelopes';
+import { budgetStatus, categoryEnvelopes, EnvelopeContext, envelopeSpending, EnvTxn, payingAccount, resolveEnvelope, settleStatement } from './envelopes';
 
 // Made-up setup: a Transportation account backs three envelopes; Dates is backed by an old and a new account.
 const VISA = 'visa';
@@ -62,6 +62,24 @@ describe('resolveEnvelope', () => {
     expect(payingAccount('dates', ctx.links)).toBe(DATES_NEW);
     expect(payingAccount('gas', ctx.links)).toBe(TRANSPORT_ACCT);
     expect(payingAccount(null, ctx.links)).toBeNull();
+  });
+});
+
+describe('shared categories', () => {
+  const shared: EnvelopeContext = {
+    ...ctx,
+    rules: [...ctx.rules, { rule_type: 'category', pattern: 'Dining', envelope_id: 'shared-dining' }],
+  };
+
+  it('waits to be sorted when several envelopes have the category', () => {
+    expect(categoryEnvelopes('Dining', shared)).toEqual(['dates', 'shared-dining']);
+    expect(resolveEnvelope(txn(VISA, 'SAMPLE BISTRO', 'Dining', -1), shared)).toEqual({ envelopeId: null, source: null });
+  });
+
+  it('is settled by the paying account, a merchant rule or a hand pick', () => {
+    // paid straight from the Dates account → Dates
+    expect(resolveEnvelope(txn(DATES_OLD, 'SAMPLE BISTRO', 'Dining', -1), shared)).toEqual({ envelopeId: 'dates', source: 'account' });
+    expect(resolveEnvelope(txn(VISA, 'SAMPLE BISTRO', 'Dining', -1, 'spend', { envelope_id: 'shared-dining' }), shared).envelopeId).toBe('shared-dining');
   });
 });
 

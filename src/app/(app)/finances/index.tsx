@@ -125,9 +125,12 @@ export default function FinancesOverview() {
               </Text>
             )}
             {unassigned && !query ? (
-              <Text variant="caption" color={p.warn} style={{ fontWeight: '600' }}>
-                {formatMoney(unassigned.cents)} not in an envelope yet. Open Manage to give its categories a home.
-              </Text>
+              <View style={styles.sortNote}>
+                <Text variant="caption" color={p.warn} style={[styles.flex, { fontWeight: '600' }]}>
+                  {formatMoney(unassigned.cents)} not in an envelope yet
+                </Text>
+                <Button small title="Sort" onPress={() => router.push('/finances/sort')} />
+              </View>
             ) : null}
           </>
         ) : (
@@ -157,5 +160,7 @@ export default function FinancesOverview() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   dash: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
+  sortNote: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });
