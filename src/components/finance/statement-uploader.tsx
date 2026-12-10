@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { CsvPicker } from '@/components/finance/file-picker';
 import { Banner, Button, Card, Text } from '@/components/ui';
 import { formatShort } from '@/lib/dates';
+import { matchAccount, parseStatementFilename } from '@/lib/finance/statement-name';
 import { FinanceAccount, ImportPreview, useFinance } from '@/providers/finance';
 import { space, usePalette } from '@/theme';
 
@@ -13,7 +14,7 @@ import { space, usePalette } from '@/theme';
  */
 export function StatementUploader({ account, onImported }: { account: FinanceAccount; onImported?: () => void }) {
   const p = usePalette();
-  const { previewImport, importStatement } = useFinance();
+  const { previewImport, importStatement, accounts } = useFinance();
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -35,6 +36,13 @@ export function StatementUploader({ account, onImported }: { account: FinanceAcc
             {preview.duplicates ? ` (${preview.duplicates} already imported)` : ''}
             {preview.parsed.skipped.length ? ` · ${preview.parsed.skipped.length} lines skipped` : ''}
           </Text>
+          {(() => {
+            const info = parseStatementFilename(preview.filename);
+            const owner = info ? matchAccount(info, accounts) : undefined;
+            return owner && owner.id !== account.id ? (
+              <Banner tone="warn" title={`This file looks like it's from ${owner.name}`} body="Its file name matches that account. Check you're uploading it to the right one." />
+            ) : null;
+          })()}
           {preview.parsed.format === 'bank' && account.kind === 'credit_card' ? (
             <Banner tone="warn" title="This looks like a bank statement" body="This account is set up as a credit card. Check you picked the right file or account." />
           ) : null}

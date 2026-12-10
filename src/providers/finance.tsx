@@ -5,6 +5,7 @@ import { CategoryRule, merchantKey } from '@/lib/finance/categories';
 import { Envelope, EnvelopeAccount, EnvelopeContext, EnvTxn, FundRule, SplitPart } from '@/lib/finance/envelopes';
 import { IncomeSource } from '@/lib/finance/income';
 import { Contributions, contributionRow, contributions, YearSetting } from '@/lib/finance/investments';
+import { parseStatementFilename } from '@/lib/finance/statement-name';
 import { matchPending, Pending, pendingAsTxns } from '@/lib/finance/pending';
 import { AccountKind, ParsedStatement, parseStatement, TxnKind } from '@/lib/finance/statement';
 import { supabase } from '@/lib/supabase';
@@ -30,6 +31,8 @@ export type FinanceAccount = {
   contributions_before_cents: number;
   /** investment accounts: lifetime contribution limit, e.g. FHSA */
   lifetime_limit_cents: number | null;
+  /** the account number from its statement file names, e.g. "WK73XL931" */
+  statement_ref: string | null;
 };
 
 export type AccountDraft = Pick<
@@ -584,6 +587,12 @@ export function FinanceProvider({ children }: PropsWithChildren) {
 
       importStatement: async (account, { parsed, filename }) => {
         if (!hid) throw new Error('No household');
+        // remember the account number from the file name, so the next upload finds this account by itself
+        const ref = parseStatementFilename(filename)?.ref;
+        if (ref && !account.statement_ref) {
+          const { error: re } = await supabase.from('finance_accounts').update({ statement_ref: ref }).eq('id', account.id);
+          if (re && re.code !== '23505') throw re; // another account already has this number: leave it
+        }
         const { data: st, error: se } = await supabase
           .from('finance_statements')
           .insert({

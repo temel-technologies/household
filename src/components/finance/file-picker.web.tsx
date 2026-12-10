@@ -2,8 +2,21 @@ import { useRef } from 'react';
 
 import { Button } from '@/components/ui';
 
-/** Web: opens the browser's file chooser for a CSV and hands back its text. */
-export function CsvPicker({ label, onFile }: { label: string; onFile: (text: string, filename: string) => void }) {
+type Picked = { text: string; filename: string };
+
+/** Web: opens the browser's file chooser for CSVs and hands back their text. */
+export function CsvPicker({
+  label,
+  onFile,
+  onFiles,
+  kind = 'primary',
+}: {
+  label: string;
+  onFile?: (text: string, filename: string) => void;
+  /** with this, several files can be picked at once */
+  onFiles?: (files: Picked[]) => void;
+  kind?: 'primary' | 'secondary';
+}) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -11,14 +24,18 @@ export function CsvPicker({ label, onFile }: { label: string; onFile: (text: str
         ref={input}
         type="file"
         accept=".csv,text/csv"
+        multiple={!!onFiles}
         style={{ display: 'none' }}
         onChange={async (e) => {
-          const file = e.target.files?.[0];
+          const files = [...(e.target.files ?? [])];
           e.target.value = '';
-          if (file) onFile(await file.text(), file.name);
+          if (!files.length) return;
+          const picked = await Promise.all(files.map(async (f) => ({ text: await f.text(), filename: f.name })));
+          if (onFiles) onFiles(picked);
+          else onFile?.(picked[0].text, picked[0].filename);
         }}
       />
-      <Button title={label} icon={{ ios: 'square.and.arrow.up', android: 'upload_file', web: 'upload_file' }} onPress={() => input.current?.click()} />
+      <Button kind={kind} title={label} icon={{ ios: 'square.and.arrow.up', android: 'upload_file', web: 'upload_file' }} onPress={() => input.current?.click()} />
     </>
   );
 }
