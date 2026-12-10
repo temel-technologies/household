@@ -2,7 +2,7 @@
 -- An occurrence is one "instance" of a task with a window (e.g. Sat–Sun) during which it can be done.
 -- Completed occurrences double as the activity log (who, when, effort).
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 -- ---------------------------------------------------------------------------
 -- Households & members
@@ -10,7 +10,7 @@ create extension if not exists pgcrypto;
 create table public.households (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 80),
-  invite_code text not null unique default upper(substr(encode(gen_random_bytes(6), 'hex'), 1, 6)),
+  invite_code text not null unique default upper(substr(encode(extensions.gen_random_bytes(6), 'hex'), 1, 6)),
   auto_close_overdue boolean not null default false,
   created_at timestamptz not null default now()
 );
