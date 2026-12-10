@@ -1,0 +1,362 @@
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+
+import { addDays, ISODate, toISODate } from '@/lib/dates';
+import type { TaskTemplate } from '@/lib/defaults';
+import { defaultRemindDays } from '@/lib/defaults';
+import { enrich, Item } from '@/lib/occurrences';
+import { windowsToGenerate } from '@/lib/recurrence';
+import { supabase } from '@/lib/supabase';
+import type { Household, Member, Occurrence, Task, TaskDraft } from '@/lib/types';
+import { useAuth } from '@/providers/auth';
+
+/** How far back completed tasks are loaded for the log and stats. */
+const HISTORY_DAYS = 120;
+
+type HouseholdState = {
+  loading: boolean;
+  error: string | null;
+  household: Household | null;
+  members: Member[];
+  me: Member | null;
+  tasks: Task[];
+  items: Item[];
+  today: ISODate;
+  refresh: () => Promise<void>;
+  memberById: (id: string | null | undefined) => Member | undefined;
+  complete: (o: Item) => Promise<void>;
+  reopen: (o: Item) => Promise<void>;
+  skip: (o: Item) => Promise<void>;
+  plan: (o: Item, date: ISODate | null, who?: string) => Promise<void>;
+  unplan: (o: Item) => Promise<void>;
+  closeOverdue: () => Promise<number>;
+  saveTask: (draft: TaskDraft, id?: string) => Promise<void>;
+  archiveTask: (id: string) => Promise<void>;
+  addTemplates: (templates: TaskTemplate[]) => Promise<void>;
+  updateHousehold: (patch: Partial<Pick<Household, 'name' | 'auto_close_overdue'>>) => Promise<void>;
+  updateMe: (patch: Partial<Pick<Member, 'display_name' | 'reminders_enabled' | 'plan_reminder_time' | 'color'>>) => Promise<void>;
+};
+
+const HouseholdContext = createContext<HouseholdState | null>(null);
+
+function useToday(): ISODate {
+  const [today, setToday] = useState(toISODate());
+  useEffect(() => {
+    const tick = () => setToday(toISODate());
+    const timer = setInterval(tick, 60_000);
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && tick());
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
+  return today;
+}
+
+/** Remounts per signed-in user so no state leaks between accounts. */
+export function HouseholdProvider({ children }: PropsWithChildren) {
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
+  return (
+    <HouseholdStore key={userId ?? 'signed-out'} userId={userId}>
+      {children}
+    </HouseholdStore>
+  );
+}
+
+function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string | null }>) {
+  const today = useToday();
+
+  const [loading, setLoading] = useState(!!userId);
+  const [error, setError] = useState<string | null>(null);
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
+  const syncing = useRef(false);
+
+  const fetchAll = useCallback(async (): Promise<{ household: Household | null; tasks: Task[]; occurrences: Occurrence[] }> => {
+    if (!userId) return { household: null, tasks: [], occurrences: [] };
+    const { data: membership, error: mErr } = await supabase
+      .from('household_members')
+      .select('household_id')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (mErr) throw mErr;
+    if (!membership) {
+      setHousehold(null);
+      setMembers([]);
+      setTasks([]);
+      setOccurrences([]);
+      return { household: null, tasks: [], occurrences: [] };
+    }
+    const hid = membership.household_id as string;
+    const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
+    const [h, m, t, o] = await Promise.all([
+      supabase.from('households').select('*').eq('id', hid).single(),
+      supabase.from('household_members').select('*').eq('household_id', hid).order('joined_at'),
+      supabase.from('tasks').select('*').eq('household_id', hid).eq('active', true).order('created_at'),
+      supabase
+        .from('task_occurrences')
+        .select('*')
+        .eq('household_id', hid)
+        .or(`status.eq.open,completed_at.gte.${since},closed_at.gte.${since}`),
+    ]);
+    for (const r of [h, m, t, o]) if (r.error) throw r.error;
+    setHousehold(h.data as Household);
+    setMembers(m.data as Member[]);
+    setTasks(t.data as Task[]);
+    setOccurrences(o.data as Occurrence[]);
+    return { household: h.data as Household, tasks: t.data as Task[], occurrences: o.data as Occurrence[] };
+  }, [userId]);
+
+  /** Create any missing occurrences and auto-close overdue ones if the household opted in. */
+  const sync = useCallback(
+    async (snapshot: { household: Household | null; tasks: Task[]; occurrences: Occurrence[] }) => {
+      const { household: h, tasks: ts, occurrences: os } = snapshot;
+      if (!h || syncing.current) return false;
+      syncing.current = true;
+      try {
+        let changed = false;
+        const existing = new Set(os.map((o) => `${o.task_id}|${o.window_start}`));
+        const rows = ts.flatMap((t) =>
+          windowsToGenerate(t, today, t.remind_days_before)
+            .filter((w) => !existing.has(`${t.id}|${w.start}`))
+            .map((w) => ({
+              household_id: h.id,
+              task_id: t.id,
+              window_start: w.start,
+              window_end: w.end,
+              effort: t.effort,
+              planned_by: t.default_assignee,
+            })),
+        );
+        if (rows.length) {
+          const { error: e } = await supabase
+            .from('task_occurrences')
+            .upsert(rows, { onConflict: 'task_id,window_start', ignoreDuplicates: true });
+          if (e) throw e;
+          changed = true;
+        }
+        if (h.auto_close_overdue && os.some((o) => o.status === 'open' && o.window_end < today)) {
+          const { error: e } = await supabase
+            .from('task_occurrences')
+            .update({ status: 'missed', closed_at: new Date().toISOString() })
+            .eq('household_id', h.id)
+            .eq('status', 'open')
+            .lt('window_end', today);
+          if (e) throw e;
+          changed = true;
+        }
+        return changed;
+      } finally {
+        syncing.current = false;
+      }
+    },
+    [today],
+  );
+
+  const refresh = useCallback(async () => {
+    try {
+      const snap = await fetchAll();
+      if (await sync(snap)) await fetchAll();
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [fetchAll, sync]);
+
+  // initial load, and again whenever the user or the day changes
+  useEffect(() => {
+    if (!userId) return;
+    // refresh() only sets state after awaiting the network, so this doesn't cascade renders
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refresh();
+  }, [userId, today, refresh]);
+
+  // refetch when the tab/app comes back to the foreground
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const onFocus = () => refresh();
+      window.addEventListener('focus', onFocus);
+      return () => window.removeEventListener('focus', onFocus);
+    }
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
+    return () => sub.remove();
+  }, [refresh]);
+
+  // live updates from the partner
+  const householdId = household?.id;
+  useEffect(() => {
+    if (!householdId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const debounced = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fetchAll().catch(() => {}), 300);
+    };
+    const channel = supabase
+      .channel(`household:${householdId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_occurrences', filter: `household_id=eq.${householdId}` }, debounced)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `household_id=eq.${householdId}` }, debounced)
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [householdId, fetchAll]);
+
+  /** Apply a change locally right away, then persist; on failure reload from the server. */
+  const patchOccurrence = useCallback(
+    async (id: string, patch: Partial<Occurrence>) => {
+      setOccurrences((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+      const { error: e } = await supabase.from('task_occurrences').update(patch).eq('id', id);
+      if (e) {
+        setError(e.message);
+        await fetchAll();
+      }
+    },
+    [fetchAll],
+  );
+
+  const value = useMemo<HouseholdState>(() => {
+    const me = members.find((m) => m.user_id === userId) ?? null;
+    const items = enrich(occurrences, tasks);
+
+    return {
+      loading,
+      error,
+      household,
+      members,
+      me,
+      tasks,
+      items,
+      today,
+      refresh,
+      memberById: (id) => members.find((m) => m.user_id === id),
+
+      complete: (o) =>
+        patchOccurrence(o.id, {
+          status: 'done',
+          completed_by: userId,
+          completed_at: new Date().toISOString(),
+          effort: o.task.effort,
+          planned_by: o.planned_by ?? userId,
+        }),
+
+      reopen: (o) =>
+        patchOccurrence(o.id, { status: 'open', completed_by: null, completed_at: null, closed_at: null }),
+
+      skip: (o) => patchOccurrence(o.id, { status: 'skipped', closed_at: new Date().toISOString() }),
+
+      plan: (o, date, who) => patchOccurrence(o.id, { planned_by: who ?? userId, planned_for: date }),
+
+      unplan: (o) => patchOccurrence(o.id, { planned_by: null, planned_for: null }),
+
+      closeOverdue: async () => {
+        if (!household) return 0;
+        const overdue = occurrences.filter((o) => o.status === 'open' && o.window_end < today);
+        if (!overdue.length) return 0;
+        const closed_at = new Date().toISOString();
+        setOccurrences((prev) =>
+          prev.map((o) => (o.status === 'open' && o.window_end < today ? { ...o, status: 'missed', closed_at } : o)),
+        );
+        const { error: e } = await supabase
+          .from('task_occurrences')
+          .update({ status: 'missed', closed_at })
+          .eq('household_id', household.id)
+          .eq('status', 'open')
+          .lt('window_end', today);
+        if (e) {
+          setError(e.message);
+          await fetchAll();
+        }
+        return overdue.length;
+      },
+
+      saveTask: async (draft, id) => {
+        if (!household) return;
+        if (id) {
+          const { error: e } = await supabase.from('tasks').update(draft).eq('id', id);
+          if (e) throw e;
+          // Regenerate upcoming occurrences nobody has picked up yet so the new rule applies.
+          const { error: d } = await supabase
+            .from('task_occurrences')
+            .delete()
+            .eq('task_id', id)
+            .eq('status', 'open')
+            .is('planned_by', null)
+            .gte('window_end', today);
+          if (d) throw d;
+          await supabase.from('task_occurrences').update({ effort: draft.effort }).eq('task_id', id).eq('status', 'open');
+        } else {
+          const { error: e } = await supabase.from('tasks').insert({ ...draft, household_id: household.id });
+          if (e) throw e;
+        }
+        await refresh();
+      },
+
+      archiveTask: async (id) => {
+        const { error: e } = await supabase.from('tasks').update({ active: false }).eq('id', id);
+        if (e) throw e;
+        await supabase.from('task_occurrences').delete().eq('task_id', id).eq('status', 'open');
+        await refresh();
+      },
+
+      addTemplates: async (templates) => {
+        if (!household || !templates.length) return;
+        const rows = templates.map((t) => ({
+          household_id: household.id,
+          title: t.title,
+          effort: t.effort,
+          frequency: t.frequency,
+          window_kind: t.window_kind,
+          interval_days: t.interval_days ?? null,
+          weekday: t.weekday ?? null,
+          start_date: today,
+          remind_days_before: t.remind_days_before ?? defaultRemindDays(t.effort),
+        }));
+        const { error: e } = await supabase.from('tasks').insert(rows);
+        if (e) throw e;
+        await refresh();
+      },
+
+      updateHousehold: async (patch) => {
+        if (!household) return;
+        setHousehold({ ...household, ...patch });
+        const { error: e } = await supabase.from('households').update(patch).eq('id', household.id);
+        if (e) {
+          setError(e.message);
+          await fetchAll();
+          return;
+        }
+        if (patch.auto_close_overdue) await refresh();
+      },
+
+      updateMe: async (patch) => {
+        if (!me) return;
+        setMembers((prev) => prev.map((m) => (m.user_id === me.user_id ? { ...m, ...patch } : m)));
+        const { error: e } = await supabase
+          .from('household_members')
+          .update(patch)
+          .eq('household_id', me.household_id)
+          .eq('user_id', me.user_id);
+        if (e) {
+          setError(e.message);
+          await fetchAll();
+        }
+      },
+    };
+  }, [loading, error, household, members, tasks, occurrences, today, userId, refresh, patchOccurrence, fetchAll]);
+
+  return <HouseholdContext.Provider value={value}>{children}</HouseholdContext.Provider>;
+}
+
+export function useHousehold(): HouseholdState {
+  const ctx = useContext(HouseholdContext);
+  if (!ctx) throw new Error('useHousehold must be used inside HouseholdProvider');
+  return ctx;
+}
+
+export const tomorrowOf = (d: ISODate) => addDays(d, 1);

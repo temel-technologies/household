@@ -1,0 +1,468 @@
+import { SymbolView } from 'expo-symbols';
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleProp,
+  StyleSheet,
+  Switch,
+  Text as RNText,
+  TextInput,
+  TextInputProps,
+  TextStyle,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { Member } from '@/lib/types';
+import { fonts, MAX_WIDTH, Palette, radius, space, usePalette } from '@/theme';
+
+type SymbolName = ComponentProps<typeof SymbolView>['name'];
+
+export function Icon({ name, size = 20, color }: { name: SymbolName; size?: number; color?: string }) {
+  const p = usePalette();
+  return <SymbolView name={name} size={size} tintColor={color ?? p.text} />;
+}
+
+type TextVariant = 'display' | 'title' | 'heading' | 'body' | 'label' | 'caption' | 'mono';
+
+export function Text({
+  variant = 'body',
+  color,
+  style,
+  children,
+  numberOfLines,
+}: PropsWithChildren<{ variant?: TextVariant; color?: string; style?: StyleProp<TextStyle>; numberOfLines?: number }>) {
+  const p = usePalette();
+  return (
+    <RNText numberOfLines={numberOfLines} style={[textStyles[variant], { color: color ?? p.text }, style]}>
+      {children}
+    </RNText>
+  );
+}
+
+const textStyles = StyleSheet.create({
+  display: { fontFamily: fonts.body, fontSize: 30, fontWeight: '700', letterSpacing: -0.6 },
+  title: { fontFamily: fonts.body, fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  heading: { fontFamily: fonts.body, fontSize: 13, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase' },
+  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 22 },
+  label: { fontFamily: fonts.body, fontSize: 15, fontWeight: '600' },
+  caption: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  mono: { fontFamily: fonts.mono, fontSize: 13 },
+});
+
+/** Scrollable, centred page with a max width so it reads well on desktop web. */
+export function Screen({
+  children,
+  header,
+  scroll = true,
+}: PropsWithChildren<{ header?: ReactNode; scroll?: boolean }>) {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const inner = (
+    <View style={[styles.screenInner, { paddingTop: insets.top + space.lg }]}>
+      {header}
+      {children}
+    </View>
+  );
+  return (
+    <View style={[styles.flex, { backgroundColor: p.bg }]}>
+      {scroll ? (
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          {inner}
+        </ScrollView>
+      ) : (
+        inner
+      )}
+    </View>
+  );
+}
+
+export function PageHeader({ eyebrow, title, right }: { eyebrow?: string; title: string; right?: ReactNode }) {
+  const p = usePalette();
+  return (
+    <View style={styles.pageHeader}>
+      <View style={styles.flex}>
+        {eyebrow ? (
+          <Text variant="heading" color={p.textMuted}>
+            {eyebrow}
+          </Text>
+        ) : null}
+        <Text variant="display">{title}</Text>
+      </View>
+      {right}
+    </View>
+  );
+}
+
+export function Section({
+  title,
+  count,
+  action,
+  tone,
+  children,
+}: PropsWithChildren<{ title: string; count?: number; action?: ReactNode; tone?: 'warn' }>) {
+  const p = usePalette();
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text variant="heading" color={tone === 'warn' ? p.warn : p.textMuted}>
+          {title}
+          {count !== undefined ? `  ${count}` : ''}
+        </Text>
+        {action}
+      </View>
+      <View style={styles.sectionBody}>{children}</View>
+    </View>
+  );
+}
+
+export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  const p = usePalette();
+  return <View style={[styles.card, { backgroundColor: p.surface, borderColor: p.border }, style]}>{children}</View>;
+}
+
+type ButtonKind = 'primary' | 'secondary' | 'ghost' | 'danger';
+
+export function Button({
+  title,
+  onPress,
+  kind = 'primary',
+  icon,
+  disabled,
+  loading,
+  small,
+  style,
+}: {
+  title: string;
+  onPress?: () => void;
+  kind?: ButtonKind;
+  icon?: SymbolName;
+  disabled?: boolean;
+  loading?: boolean;
+  small?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const p = usePalette();
+  const colors = buttonColors(p, kind);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled || loading}
+      style={({ pressed }) => [
+        styles.button,
+        small && styles.buttonSmall,
+        { backgroundColor: colors.bg, borderColor: colors.border },
+        (pressed || disabled) && { opacity: disabled ? 0.45 : 0.8 },
+        style,
+      ]}>
+      {loading ? (
+        <ActivityIndicator color={colors.fg} />
+      ) : (
+        <>
+          {icon ? <Icon name={icon} size={small ? 14 : 16} color={colors.fg} /> : null}
+          <Text variant="label" color={colors.fg} style={small && { fontSize: 13 }}>
+            {title}
+          </Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+function buttonColors(p: Palette, kind: ButtonKind) {
+  switch (kind) {
+    case 'primary':
+      return { bg: p.accent, fg: p.onAccent, border: p.accent };
+    case 'secondary':
+      return { bg: p.surface, fg: p.text, border: p.border };
+    case 'danger':
+      return { bg: 'transparent', fg: p.danger, border: p.border };
+    case 'ghost':
+      return { bg: 'transparent', fg: p.accent, border: 'transparent' };
+  }
+}
+
+/** Five pips, filled up to `value`. */
+export function EffortPips({ value, size = 6 }: { value: number; size?: number }) {
+  const p = usePalette();
+  return (
+    <View style={styles.pips} accessibilityLabel={`Effort ${value} of 5`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <View
+          key={i}
+          style={{
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: i <= value ? p.text : p.textFaint,
+            opacity: i <= value ? 1 : 0.35,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function Avatar({ member, size = 22 }: { member?: Member; size?: number }) {
+  if (!member) return null;
+  return (
+    <View
+      accessibilityLabel={member.display_name}
+      style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: member.color }]}>
+      <RNText style={{ color: '#fff', fontSize: size * 0.5, fontWeight: '700', fontFamily: fonts.body }}>
+        {member.display_name.slice(0, 1).toUpperCase()}
+      </RNText>
+    </View>
+  );
+}
+
+export function Segmented<T extends string | number>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  const p = usePalette();
+  return (
+    <View style={[styles.segmented, { backgroundColor: p.surfaceAlt }]}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable
+            key={String(o.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(o.value)}
+            style={[styles.segment, active && { backgroundColor: p.surface, borderColor: p.border }]}>
+            <Text variant="caption" color={active ? p.text : p.textMuted} style={{ fontWeight: '600' }}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Wrapping row of selectable chips. */
+export function ChipGroup<T extends string | number>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  const p = usePalette();
+  return (
+    <View style={styles.chips}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable
+            key={String(o.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(o.value)}
+            style={[
+              styles.chip,
+              { borderColor: active ? p.accent : p.border, backgroundColor: active ? p.accentSoft : p.surface },
+            ]}>
+            <Text variant="caption" color={active ? p.accent : p.text} style={{ fontWeight: '600' }}>
+              {o.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+  const p = usePalette();
+  return (
+    <View style={styles.field}>
+      <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+        {label}
+      </Text>
+      <TextInput
+        placeholderTextColor={p.textFaint}
+        {...props}
+        style={[
+          styles.input,
+          { color: p.text, backgroundColor: p.surface, borderColor: p.border },
+          props.multiline && { minHeight: 72, textAlignVertical: 'top' },
+          props.style,
+        ]}
+      />
+      {hint ? (
+        <Text variant="caption" color={p.textFaint}>
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function FormRow({ label, hint, children }: PropsWithChildren<{ label: string; hint?: string }>) {
+  const p = usePalette();
+  return (
+    <View style={styles.field}>
+      <Text variant="caption" color={p.textMuted} style={{ fontWeight: '600' }}>
+        {label}
+      </Text>
+      {children}
+      {hint ? (
+        <Text variant="caption" color={p.textFaint}>
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function ToggleRow({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  const p = usePalette();
+  return (
+    <View style={styles.toggleRow}>
+      <View style={styles.flex}>
+        <Text variant="label">{label}</Text>
+        {hint ? (
+          <Text variant="caption" color={p.textMuted}>
+            {hint}
+          </Text>
+        ) : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: p.accent, false: p.border }} />
+    </View>
+  );
+}
+
+export function Empty({ title, body }: { title: string; body?: string }) {
+  const p = usePalette();
+  return (
+    <View style={[styles.empty, { borderColor: p.border }]}>
+      <Text variant="label" color={p.textMuted}>
+        {title}
+      </Text>
+      {body ? (
+        <Text variant="caption" color={p.textFaint} style={{ textAlign: 'center' }}>
+          {body}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function Banner({
+  tone = 'info',
+  title,
+  body,
+  action,
+}: {
+  tone?: 'info' | 'warn' | 'error';
+  title: string;
+  body?: string;
+  action?: ReactNode;
+}) {
+  const p = usePalette();
+  const bg = tone === 'info' ? p.accentSoft : tone === 'warn' ? p.warnSoft : p.warnSoft;
+  const fg = tone === 'info' ? p.accent : tone === 'warn' ? p.warn : p.danger;
+  return (
+    <View style={[styles.banner, { backgroundColor: bg }]}>
+      <View style={styles.flex}>
+        <Text variant="label" color={fg}>
+          {title}
+        </Text>
+        {body ? (
+          <Text variant="caption" color={p.text}>
+            {body}
+          </Text>
+        ) : null}
+      </View>
+      {action}
+    </View>
+  );
+}
+
+export function Loading() {
+  const p = usePalette();
+  return (
+    <View style={[styles.center, { backgroundColor: p.bg }]}>
+      <ActivityIndicator color={p.accent} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  scrollContent: { flexGrow: 1, alignItems: 'center' },
+  screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 120, gap: space.xl },
+  pageHeader: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
+  section: { gap: space.sm },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },
+  sectionBody: { gap: space.sm },
+  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  button: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  buttonSmall: { paddingVertical: 6, paddingHorizontal: space.md, borderRadius: radius.sm },
+  pips: { flexDirection: 'row', gap: 3, alignItems: 'center' },
+  avatar: { alignItems: 'center', justifyContent: 'center' },
+  segmented: { flexDirection: 'row', borderRadius: radius.md, padding: 3, gap: 3 },
+  segment: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderRadius: radius.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  chip: { paddingVertical: 7, paddingHorizontal: space.md, borderRadius: radius.pill, borderWidth: 1 },
+  field: { gap: 6 },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+    fontSize: 16,
+    fontFamily: fonts.body,
+  },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  empty: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: radius.lg,
+    padding: space.xl,
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderRadius: radius.lg, padding: space.lg },
+});
