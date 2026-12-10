@@ -35,12 +35,14 @@ export type TodayView = {
   overdue: Item[];
   mine: Item[];
   others: Item[];
+  /** claimed by someone for a later day — spoken for, so not up for grabs */
+  later: Item[];
   available: Item[];
   done: Item[];
 };
 
 export function todayView(items: Item[], me: string, today: ISODate): TodayView {
-  const view: TodayView = { overdue: [], mine: [], others: [], available: [], done: [] };
+  const view: TodayView = { overdue: [], mine: [], others: [], later: [], available: [], done: [] };
   for (const o of items) {
     if (o.status === 'done') {
       if (completedOn(o) === today) view.done.push(o);
@@ -49,13 +51,15 @@ export function todayView(items: Item[], me: string, today: ISODate): TodayView 
     if (o.status !== 'open') continue;
     if (o.window_end < today) view.overdue.push(o);
     else if (o.window_start > today) continue;
-    else if (isPlannedBy(o, me, today)) view.mine.push(o);
-    else if (o.planned_by && (o.planned_for === null || o.planned_for <= today)) view.others.push(o);
-    else view.available.push(o);
+    else if (!o.planned_by) view.available.push(o);
+    else if (o.planned_for && o.planned_for > today) view.later.push(o);
+    else if (o.planned_by === me) view.mine.push(o);
+    else view.others.push(o);
   }
   view.overdue.sort(urgency);
   view.mine.sort(urgency);
   view.others.sort(urgency);
+  view.later.sort((a, b) => (a.planned_for ?? '').localeCompare(b.planned_for ?? ''));
   view.available.sort(urgency);
   view.done.sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? ''));
   return view;

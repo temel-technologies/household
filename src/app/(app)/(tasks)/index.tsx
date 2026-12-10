@@ -124,6 +124,14 @@ export default function Today() {
         </Section>
       ) : null}
 
+      {view.later.length ? (
+        <Section title="Planned for later" count={view.later.length}>
+          {view.later.map((o) => (
+            <TaskRow key={o.id} item={o} />
+          ))}
+        </Section>
+      ) : null}
+
       {partner && view.others.length ? (
         <Section
           title={`${partner.display_name}'s plan`}

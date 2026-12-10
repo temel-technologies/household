@@ -47,7 +47,7 @@ const occ = (task_id: string, start: string, end: string, extra: Partial<Occurre
 
 describe('todayView', () => {
   it('splits into overdue, mine, partner, available and done', () => {
-    const tasks = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => task(id));
+    const tasks = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => task(id));
     const items = enrich(
       [
         occ('a', '2026-12-08', '2026-12-08'), // overdue
@@ -55,6 +55,7 @@ describe('todayView', () => {
         occ('c', '2026-12-07', '2026-12-13', { planned_by: PARTNER, planned_for: TODAY }), // partner
         occ('d', '2026-12-12', '2026-12-13'), // weekend, not yet
         occ('e', '2026-12-07', '2026-12-13', { planned_by: ME, planned_for: '2026-12-12' }), // mine but for Saturday
+        occ('g', '2026-12-07', '2026-12-13'), // weekly, nobody has it
         occ('f', TODAY, TODAY, { status: 'done', completed_by: ME, completed_at: new Date(2026, 11, 10, 9).toISOString() }),
       ],
       tasks,
@@ -63,7 +64,9 @@ describe('todayView', () => {
     expect(v.overdue.map((o) => o.task_id)).toEqual(['a']);
     expect(v.mine.map((o) => o.task_id)).toEqual(['b']);
     expect(v.others.map((o) => o.task_id)).toEqual(['c']);
-    expect(v.available.map((o) => o.task_id)).toEqual(['e']);
+    // claimed for Saturday: spoken for, not up for grabs
+    expect(v.later.map((o) => o.task_id)).toEqual(['e']);
+    expect(v.available.map((o) => o.task_id)).toEqual(['g']);
     expect(v.done.map((o) => o.task_id)).toEqual(['f']);
   });
 });

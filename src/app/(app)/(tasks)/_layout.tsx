@@ -1,6 +1,9 @@
+import { router } from 'expo-router';
 import { TabList, TabListProps, TabSlot, TabTrigger, TabTriggerSlotProps, Tabs } from 'expo-router/ui';
+import { SymbolView } from 'expo-symbols';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/ui';
 import { MAX_WIDTH, radius, space, usePalette } from '@/theme';
@@ -26,7 +29,27 @@ export default function TasksLayout() {
         </SubNav>
       </TabList>
       <TabSlot style={styles.flex} />
+      <NewTaskButton />
     </Tabs>
+  );
+}
+
+/** Floating + so a task can be added from any Tasks screen. */
+function NewTaskButton() {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New task"
+      onPress={() => router.push({ pathname: '/task/[id]', params: { id: 'new' } })}
+      style={({ pressed, hovered }) => [
+        styles.fab,
+        { backgroundColor: p.accent, bottom: insets.bottom + space.xl },
+        (pressed || hovered) && { transform: [{ scale: pressed ? 0.94 : 1.04 }] },
+      ]}>
+      <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={26} tintColor={p.onAccent} />
+    </Pressable>
   );
 }
 
@@ -81,4 +104,18 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   tabText: { fontWeight: '600' },
+  fab: {
+    position: 'absolute',
+    right: space.xl,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
 });

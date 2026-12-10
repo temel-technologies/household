@@ -79,7 +79,7 @@ export default function Plan() {
   };
 
   const all = [...view.carryOver, ...view.options, ...view.headsUp];
-  const mine = all.filter((o) => o.planned_by === me?.user_id);
+  const mine = all.filter((o) => o.planned_by === me?.user_id && (o.planned_for === null || o.planned_for === date));
 
   // Workload split for the chosen day
   const load = members.map((m) => {
@@ -169,6 +169,7 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
   const { me, memberById, plan, unplan, today } = useHousehold();
   const owner = memberById(item.planned_by);
   const mine = !!me && item.planned_by === me.user_id && (item.planned_for === null || item.planned_for === date);
+  const mineOtherDay = !!me && item.planned_by === me.user_id && !mine;
   const takenByOther = !!item.planned_by && item.planned_by !== me?.user_id;
 
   return (
@@ -181,7 +182,7 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
         { backgroundColor: mine ? p.accentSoft : p.surface, borderColor: mine ? p.accent : p.border },
         pressed && { opacity: 0.85 },
       ]}>
-      <View style={[styles.box, { borderColor: mine ? p.accent : p.textFaint }, mine && { backgroundColor: p.accent }]}>
+      <View style={[styles.box, { borderColor: mine || mineOtherDay ? p.accent : p.textFaint }, mine && { backgroundColor: p.accent }]}>
         {mine ? <Icon name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={14} color={p.onAccent} /> : null}
       </View>
       <View style={styles.body}>
@@ -191,7 +192,9 @@ function PlanRow({ item, date }: { item: Item; date: string }) {
         <View style={styles.meta}>
           <Text variant="caption" color={p.textMuted}>
             {windowLabel({ start: item.window_start, end: item.window_end }, today)}
-            {takenByOther && owner ? ` · ${owner.display_name}${item.planned_for ? ` ${relativeDay(item.planned_for, today).toLowerCase()}` : ''}` : ''}
+            {(takenByOther || mineOtherDay) && owner
+              ? ` · ${mineOtherDay ? 'You' : owner.display_name}${item.planned_for ? ` ${relativeDay(item.planned_for, today).toLowerCase()}` : ''}`
+              : ''}
           </Text>
           <EffortPips value={item.effort} size={5} />
         </View>

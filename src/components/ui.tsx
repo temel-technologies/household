@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { flexGrow: 1, alignItems: 'center' },
-  screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 64, gap: space.xl },
+  screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 112, gap: space.xl },
   pageHeader: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
   section: { gap: space.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 28 },

@@ -74,11 +74,12 @@ export function PlanDeck({
         </View>
       ) : null}
 
+      {/* Undo sits on the left so the floating + button never covers it */}
       <View style={styles.footer}>
-        <Text variant="caption" color={p.textMuted}>
+        <Button small kind="ghost" title="↶ Undo" disabled={!canUndo} onPress={onUndo} />
+        <Text variant="caption" color={p.textMuted} style={styles.flex}>
           {top ? `${done + 1} of ${total} · swipe right to take, left to pass` : `${total} sorted`}
         </Text>
-        <Button small kind="ghost" title="Undo" disabled={!canUndo} onPress={onUndo} />
       </View>
     </View>
   );
@@ -264,5 +265,5 @@ const styles = StyleSheet.create({
   stampTake: { left: space.xl, transform: [{ rotate: '-8deg' }] },
   stampPass: { right: space.xl, transform: [{ rotate: '8deg' }] },
   controls: { flexDirection: 'row', gap: space.md },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingRight: 72 },
 });
