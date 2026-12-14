@@ -8,7 +8,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 import { PastTaskEditor } from '@/components/past-task-editor';
 import { Button, EffortPips, Icon, OwnerTag, Text } from '@/components/ui';
 import { formatShort, relativeDay, relativeDayInline } from '@/lib/dates';
-import { completedOn, Item } from '@/lib/occurrences';
+import { completedOn, creditedTo, Item } from '@/lib/occurrences';
 import { windowLabel } from '@/lib/recurrence';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
@@ -50,11 +50,16 @@ export function TaskRow({ item }: { item: Item }) {
     : windowLabel({ start: item.window_start, end: item.window_end }, today);
 
   // Who has it, shown the same way in every section: "You", "You · Tomorrow", "Sam", or a Take button.
-  const ownerLabel = owner
-    ? `${owner.user_id === me?.user_id ? 'You' : owner.display_name}${
-        !done && item.planned_for && item.planned_for > today ? ` · ${relativeDay(item.planned_for, today)}` : ''
-      }`
-    : null;
+  const nameOf = (id: string) => (id === me?.user_id ? 'You' : (memberById(id)?.display_name ?? 'Someone'));
+  const credited = done ? creditedTo(item) : [];
+  const ownerLabel =
+    credited.length > 1
+      ? credited.map(nameOf).join(' & ')
+      : owner
+        ? `${nameOf(owner.user_id)}${
+            !done && item.planned_for && item.planned_for > today ? ` · ${relativeDay(item.planned_for, today)}` : ''
+          }`
+        : null;
 
   return (
     <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(200)}>
@@ -151,6 +156,17 @@ export function TaskRow({ item }: { item: Item }) {
               kind="secondary"
               title={`Give to ${partner.display_name}`}
               onPress={() => plan(item, item.planned_for, partner.user_id)}
+            />
+          ) : null}
+          {partner ? (
+            <Button
+              small
+              kind="secondary"
+              title={`Done together with ${partner.display_name}`}
+              onPress={() => {
+                haptic();
+                complete(item, [partner.user_id]);
+              }}
             />
           ) : null}
           <Button small kind="secondary" title="Skip" onPress={() => skip(item)} />

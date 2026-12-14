@@ -18,6 +18,8 @@ export type PastEdit = {
   status: 'done' | 'skipped' | 'missed';
   /** who did it (done only) */
   by: string | null;
+  /** who did it with them; the points are split evenly */
+  with: string[];
   day: ISODate;
   effort: number;
 };
@@ -49,7 +51,8 @@ type HouseholdState = {
   today: ISODate;
   refresh: () => Promise<void>;
   memberById: (id: string | null | undefined) => Member | undefined;
-  complete: (o: Item) => Promise<void>;
+  /** tick it off; `withIds` share the credit (points split evenly) */
+  complete: (o: Item, withIds?: string[]) => Promise<void>;
   reopen: (o: Item) => Promise<void>;
   skip: (o: Item) => Promise<void>;
   /** fix a finished one: change it to done/skipped/missed, who did it, which day, and points */
@@ -379,17 +382,18 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
         await refresh();
       },
 
-      complete: (o) =>
+      complete: (o, withIds = []) =>
         patchOccurrence(o.id, {
           status: 'done',
           completed_by: userId,
+          completed_with: withIds.filter((id) => id !== userId),
           completed_at: new Date().toISOString(),
           effort: o.task.effort,
           planned_by: o.planned_by ?? userId,
         }),
 
       reopen: (o) =>
-        patchOccurrence(o.id, { status: 'open', completed_by: null, completed_at: null, closed_at: null }),
+        patchOccurrence(o.id, { status: 'open', completed_by: null, completed_with: [], completed_at: null, closed_at: null }),
 
       skip: (o) => patchOccurrence(o.id, { status: 'skipped', closed_at: new Date().toISOString() }),
 
@@ -400,6 +404,7 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
             ? {
                 status: 'done',
                 completed_by: e.by ?? userId,
+                completed_with: e.with.filter((id) => id !== (e.by ?? userId)),
                 completed_at: stampOn(e.day, o.completed_at),
                 closed_at: null,
                 effort: e.effort,
@@ -408,6 +413,7 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
             : {
                 status: e.status,
                 completed_by: null,
+                completed_with: [],
                 completed_at: null,
                 closed_at: stampOn(e.day, o.closed_at),
                 effort: e.effort,

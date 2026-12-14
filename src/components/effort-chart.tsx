@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Avatar, Text } from '@/components/ui';
 import { formatDayMonth } from '@/lib/dates';
-import type { MemberStats } from '@/lib/occurrences';
+import { formatPoints, type MemberStats } from '@/lib/occurrences';
 import type { Member } from '@/lib/types';
 import { space, usePalette } from '@/theme';
 
@@ -32,7 +32,7 @@ export function PointsSplit({
                   {m.display_name}
                 </Text>
                 <Text variant={compact ? 'caption' : 'label'} style={compact && { fontWeight: '600' }}>
-                  {s.points} pts
+                  {formatPoints(s.points)} pts
                   <Text variant="caption" color={p.textMuted}>
                     {compact ? ` · ${s.count}` : ` · ${s.count} tasks · ${Math.round(share * 100)}%`}
                   </Text>

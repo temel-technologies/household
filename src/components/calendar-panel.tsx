@@ -3,9 +3,19 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { EventCard } from '@/components/event-card';
-import { Button, Empty, Icon, Section, Text } from '@/components/ui';
-import { addDays, addMonths, formatShort, ISODate, relativeDay, startOfMonth, startOfWeek, WEEKDAY_LONG, weekday } from '@/lib/dates';
-import { eventsOn, upcomingEvents } from '@/lib/events';
+import { Avatar, Button, Icon, Section, Text } from '@/components/ui';
+import {
+  addDays,
+  addMonths,
+  formatShort,
+  ISODate,
+  relativeDay,
+  startOfMonth,
+  startOfWeek,
+  WEEKDAY_LONG,
+  weekday,
+} from '@/lib/dates';
+import { eventsOn, formatTime, upcomingEvents } from '@/lib/events';
 import type { CalendarEvent } from '@/lib/types';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
@@ -26,7 +36,7 @@ export function CalendarPanel() {
     return map;
   }, [events]);
 
-  const upcoming = useMemo(() => upcomingEvents(events, today).slice(0, 6), [events, today]);
+  const upcoming = useMemo(() => upcomingEvents(events, today).slice(0, 5), [events, today]);
   const dayEvents = eventsOn(events, selected);
   const [y, m] = month.split('-').map(Number);
   const dayTitle = relativeDay(selected, today);
@@ -71,12 +81,49 @@ export function CalendarPanel() {
 
       <Section title="Coming up" count={upcoming.length}>
         {upcoming.length ? (
-          upcoming.map((e) => <EventCard key={e.id} event={e} />)
+          <View style={[styles.upcoming, { backgroundColor: p.surface, borderColor: p.border }]}>
+            {upcoming.map((e, i) => (
+              <UpcomingRow key={e.id} event={e} today={today} last={i === upcoming.length - 1} />
+            ))}
+          </View>
         ) : (
-          <Empty title="No dates yet" body="Add birthdays, appointments, trips, and the tasks that lead up to them." />
+          <Text variant="caption" color={p.textMuted}>
+            No dates yet. Add birthdays, appointments and trips with the + button.
+          </Text>
         )}
       </Section>
     </>
+  );
+}
+
+/** One line per upcoming date: when, what, who. */
+function UpcomingRow({ event, today, last }: { event: CalendarEvent; today: ISODate; last: boolean }) {
+  const p = usePalette();
+  const { members } = useHousehold();
+  const people = event.assignees.length ? members.filter((m) => event.assignees.includes(m.user_id)) : [];
+  const time = formatTime(event.event_time);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push({ pathname: '/event/[id]', params: { id: event.id } })}
+      style={({ pressed }) => [
+        styles.upcomingRow,
+        !last && { borderBottomColor: p.border, borderBottomWidth: StyleSheet.hairlineWidth },
+        pressed && { opacity: 0.7 },
+      ]}>
+      <Text variant="caption" color={p.textMuted} style={styles.upcomingWhen}>
+        {relativeDay(event.event_date, today)}
+        {time ? ` · ${time}` : ''}
+      </Text>
+      <Text variant="caption" numberOfLines={1} style={styles.upcomingTitle}>
+        {event.title}
+      </Text>
+      <View style={styles.upcomingPeople}>
+        {people.map((m) => (
+          <Avatar key={m.user_id} member={m} size={16} />
+        ))}
+      </View>
+    </Pressable>
   );
 }
 
@@ -178,6 +225,11 @@ function MonthGrid({
 }
 
 const styles = StyleSheet.create({
+  upcoming: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md },
+  upcomingRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 8 },
+  upcomingWhen: { width: 110 },
+  upcomingTitle: { flex: 1, fontWeight: '600' },
+  upcomingPeople: { flexDirection: 'row', gap: -4 },
   monthNav: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   navButton: { width: 32, height: 32, borderRadius: radius.sm, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   grid: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: space.sm, gap: 2 },

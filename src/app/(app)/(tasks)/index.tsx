@@ -37,6 +37,8 @@ export default function Today() {
           right={<Button small kind="secondary" title="All tasks" onPress={() => router.push('/tasks')} />}
         />
       }>
+      <CalendarPanel />
+
       <View style={styles.dash}>
         <PlanCard />
         <LogCard />
@@ -147,8 +149,6 @@ export default function Today() {
           ))}
         </Section>
       ) : null}
-
-      <CalendarPanel />
     </Screen>
   );
 }

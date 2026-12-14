@@ -27,6 +27,17 @@ export function isPlannedBy(o: Occurrence, userId: string, date: ISODate): boole
   return o.planned_by === userId && (o.planned_for === null || o.planned_for <= date);
 }
 
+/** Everyone who gets credit for a finished task: whoever ticked it plus anyone they did it with. */
+export function creditedTo(o: Occurrence): string[] {
+  if (o.status !== 'done' || !o.completed_by) return [];
+  return [o.completed_by, ...(o.completed_with ?? []).filter((id) => id !== o.completed_by)];
+}
+
+/** Points with at most one decimal, e.g. 3, 1.5. */
+export function formatPoints(n: number): string {
+  return String(Math.round(n * 10) / 10);
+}
+
 export function completedOn(o: Occurrence): ISODate | null {
   return o.completed_at ? toISODate(new Date(o.completed_at)) : null;
 }
@@ -94,18 +105,22 @@ export function planView(items: Item[], date: ISODate): PlanView {
   return view;
 }
 
+/** points are split evenly on shared tasks; count is tasks they had a hand in */
 export type MemberStats = { points: number; count: number };
 
 export function statsSince(items: Item[], since: ISODate): Map<string, MemberStats> {
   const out = new Map<string, MemberStats>();
   for (const o of items) {
-    if (o.status !== 'done' || !o.completed_by) continue;
+    const who = creditedTo(o);
+    if (!who.length) continue;
     const day = completedOn(o);
     if (!day || day < since) continue;
-    const s = out.get(o.completed_by) ?? { points: 0, count: 0 };
-    s.points += o.effort;
-    s.count += 1;
-    out.set(o.completed_by, s);
+    for (const id of who) {
+      const s = out.get(id) ?? { points: 0, count: 0 };
+      s.points += o.effort / who.length;
+      s.count += 1;
+      out.set(id, s);
+    }
   }
   return out;
 }
@@ -115,13 +130,13 @@ export function weeklyPoints(items: Item[], today: ISODate, weeks: number): { we
   const first = addDays(startOfWeek(today), -7 * (weeks - 1));
   const rows = Array.from({ length: weeks }, (_, i) => ({ week: addDays(first, i * 7), byMember: new Map<string, number>() }));
   for (const o of items) {
-    if (o.status !== 'done' || !o.completed_by) continue;
+    const who = creditedTo(o);
+    if (!who.length) continue;
     const day = completedOn(o);
     if (!day || day < first) continue;
-    const idx = Math.floor(diffDays(first, day) / 7);
-    const row = rows[idx];
+    const row = rows[Math.floor(diffDays(first, day) / 7)];
     if (!row) continue;
-    row.byMember.set(o.completed_by, (row.byMember.get(o.completed_by) ?? 0) + o.effort);
+    for (const id of who) row.byMember.set(id, (row.byMember.get(id) ?? 0) + o.effort / who.length);
   }
   return rows;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { enrich, planView, statsSince, todayView } from './occurrences';
+import { enrich, formatPoints, planView, statsSince, todayView, weeklyPoints } from './occurrences';
 import type { Occurrence, Task } from './types';
 
 const TODAY = '2026-12-10';
@@ -40,6 +40,7 @@ const occ = (task_id: string, start: string, end: string, extra: Partial<Occurre
   planned_for: null,
   planned_by: null,
   completed_by: null,
+  completed_with: [],
   completed_at: null,
   closed_at: null,
   effort: 2,
@@ -109,5 +110,40 @@ describe('statsSince', () => {
     const s = statsSince(items, '2026-12-07');
     expect(s.get(ME)).toEqual({ points: 5, count: 2 });
     expect(s.get(PARTNER)).toEqual({ points: 4, count: 1 });
+  });
+
+  it('splits points on tasks done together', () => {
+    const at = new Date(2026, 11, 9, 12).toISOString();
+    const items = enrich(
+      [
+        occ('a', TODAY, TODAY, { status: 'done', completed_by: ME, completed_with: [PARTNER], completed_at: at, effort: 3 }),
+        occ('a', TODAY, TODAY, { status: 'done', completed_by: PARTNER, completed_with: [PARTNER], completed_at: at, effort: 2 }),
+      ],
+      [task('a')],
+    );
+    const s = statsSince(items, '2026-12-07');
+    expect(s.get(ME)).toEqual({ points: 1.5, count: 1 });
+    expect(s.get(PARTNER)).toEqual({ points: 3.5, count: 2 });
+  });
+});
+
+describe('weeklyPoints', () => {
+  it('splits shared tasks between people', () => {
+    const at = new Date(2026, 11, 9, 12).toISOString();
+    const items = enrich(
+      [occ('a', TODAY, TODAY, { status: 'done', completed_by: ME, completed_with: [PARTNER], completed_at: at, effort: 4 })],
+      [task('a')],
+    );
+    const last = weeklyPoints(items, TODAY, 2).at(-1)!;
+    expect(last.byMember.get(ME)).toBe(2);
+    expect(last.byMember.get(PARTNER)).toBe(2);
+  });
+});
+
+describe('formatPoints', () => {
+  it('keeps one decimal at most', () => {
+    expect(formatPoints(3)).toBe('3');
+    expect(formatPoints(1.5)).toBe('1.5');
+    expect(formatPoints(10 / 3)).toBe('3.3');
   });
 });

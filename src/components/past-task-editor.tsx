@@ -5,7 +5,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { DateField } from '@/components/date-field';
 import { Button, ChipGroup, Text } from '@/components/ui';
 import { toISODate } from '@/lib/dates';
-import { completedOn, Item } from '@/lib/occurrences';
+import { completedOn, creditedTo, Item } from '@/lib/occurrences';
 import { PastEdit, useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
 
@@ -25,7 +25,10 @@ export function PastTaskEditor({ item, onClose }: { item: Item; onClose: () => v
   const p = usePalette();
   const { members, me, today, editPast, reopen } = useHousehold();
   const [status, setStatus] = useState<PastEdit['status']>(item.status === 'open' ? 'done' : item.status);
-  const [by, setBy] = useState<string | null>(item.completed_by ?? item.planned_by ?? me?.user_id ?? null);
+  // a member's id, or 'together' for everyone in the household
+  const [who, setWho] = useState<string>(
+    creditedTo(item).length > 1 ? 'together' : (item.completed_by ?? item.planned_by ?? me?.user_id ?? ''),
+  );
   const [day, setDay] = useState(
     completedOn(item) ??
       (item.closed_at ? toISODate(new Date(item.closed_at)) : item.window_end > today ? today : item.window_end),
@@ -35,9 +38,12 @@ export function PastTaskEditor({ item, onClose }: { item: Item; onClose: () => v
 
   const save = async () => {
     setBusy(true);
+    const together = who === 'together';
+    const by = together ? (item.completed_by ?? me?.user_id ?? null) : who || null;
     await editPast(item, {
       status,
       by,
+      with: together ? members.map((m) => m.user_id).filter((id) => id !== by) : [],
       day: day > today ? today : day,
       effort,
     });
@@ -55,12 +61,12 @@ export function PastTaskEditor({ item, onClose }: { item: Item; onClose: () => v
             Who did it
           </Text>
           <ChipGroup
-            options={members.map((m) => ({
-              value: m.user_id,
-              label: m.user_id === me?.user_id ? 'You' : m.display_name,
-            }))}
-            value={by ?? ''}
-            onChange={setBy}
+            options={[
+              ...members.map((m) => ({ value: m.user_id, label: m.user_id === me?.user_id ? 'You' : m.display_name })),
+              { value: 'together', label: 'Together (split the points)' },
+            ]}
+            value={who}
+            onChange={setWho}
           />
         </View>
       ) : null}

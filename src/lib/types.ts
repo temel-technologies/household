@@ -70,6 +70,8 @@ export type Occurrence = {
   planned_for: ISODate | null;
   planned_by: string | null;
   completed_by: string | null;
+  /** others who did it too; the points are split evenly with completed_by */
+  completed_with: string[];
   completed_at: string | null;
   closed_at: string | null;
   effort: number;
