@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { PointsSplit, WeekBars } from '@/components/effort-chart';
+import { PastTaskEditor } from '@/components/past-task-editor';
 import { Avatar, Card, EffortPips, Empty, PageHeader, Screen, Section, Segmented, Text } from '@/components/ui';
 import { addDays, relativeDay, startOfWeek, toISODate } from '@/lib/dates';
 import { completedOn, Item, statsSince, weeklyPoints } from '@/lib/occurrences';
@@ -16,6 +17,7 @@ export default function Log() {
   const { items, members, today, memberById } = useHousehold();
   const [range, setRange] = useState<Range>('week');
   const [filter, setFilter] = useState<'done' | 'closed'>('done');
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const since = range === 'week' ? startOfWeek(today) : range === 'month' ? addDays(today, -29) : '0000-01-01';
   const stats = useMemo(() => statsSince(items, since), [items, since]);
@@ -71,27 +73,42 @@ export default function Log() {
         ]}
       />
 
+      <Text variant="caption" color={p.textMuted}>
+        {filter === 'done'
+          ? 'Tap one to change who did it, the day or the points.'
+          : 'Skipped and missed tasks earn no points. Tap one to mark it done.'}
+      </Text>
+
       {log.length === 0 ? <Empty title="Nothing logged in this range" /> : null}
       {log.map(([day, rows]) => (
-        <Section key={day} title={`${relativeDay(day, today)} · ${rows.reduce((s, o) => s + o.effort, 0)} pts`}>
+        <Section
+          key={day}
+          title={filter === 'done' ? `${relativeDay(day, today)} · ${rows.reduce((s, o) => s + o.effort, 0)} pts` : relativeDay(day, today)}>
           {rows.map((o) => {
             const who = memberById(filter === 'done' ? o.completed_by : o.planned_by);
             return (
-              <View key={o.id} style={[styles.logRow, { borderColor: p.border }]}>
-                <Avatar member={who} size={20} />
-                <View style={styles.flex}>
-                  <Text variant="label" color={filter === 'done' ? p.text : p.textMuted}>
-                    {o.task.title}
-                  </Text>
-                  <Text variant="caption" color={p.textMuted}>
-                    {filter === 'done'
-                      ? `${who?.display_name ?? 'Someone'} · ${o.completed_at ? new Date(o.completed_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}`
-                      : o.status === 'missed'
-                        ? 'Missed (closed as overdue)'
-                        : 'Skipped'}
-                  </Text>
-                </View>
-                <EffortPips value={o.effort} size={5} />
+              <View key={o.id}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Change it"
+                  onPress={() => setOpenId((id) => (id === o.id ? null : o.id))}
+                  style={[styles.logRow, { borderColor: p.border }]}>
+                  <Avatar member={who} size={20} />
+                  <View style={styles.flex}>
+                    <Text variant="label" color={filter === 'done' ? p.text : p.textMuted}>
+                      {o.task.title}
+                    </Text>
+                    <Text variant="caption" color={p.textMuted}>
+                      {filter === 'done'
+                        ? `${who?.display_name ?? 'Someone'} · ${o.completed_at ? new Date(o.completed_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}`
+                        : o.status === 'missed'
+                          ? 'Missed (closed as overdue)'
+                          : 'Skipped'}
+                    </Text>
+                  </View>
+                  <EffortPips value={o.effort} size={5} />
+                </Pressable>
+                {openId === o.id ? <PastTaskEditor item={o} onClose={() => setOpenId(null)} /> : null}
               </View>
             );
           })}

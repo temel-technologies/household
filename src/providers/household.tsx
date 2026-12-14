@@ -14,6 +14,22 @@ import { useAuth } from '@/providers/auth';
 /** How far back completed tasks are loaded for the log and stats. */
 const HISTORY_DAYS = 120;
 
+export type PastEdit = {
+  status: 'done' | 'skipped' | 'missed';
+  /** who did it (done only) */
+  by: string | null;
+  day: ISODate;
+  effort: number;
+};
+
+/** A timestamp on `day`: keeps the old time if it was already that day, otherwise now (today) or midday. */
+function stampOn(day: ISODate, old: string | null): string {
+  if (old && toISODate(new Date(old)) === day) return old;
+  if (day === toISODate()) return new Date().toISOString();
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d, 12).toISOString();
+}
+
 type HouseholdState = {
   loading: boolean;
   error: string | null;
@@ -36,6 +52,8 @@ type HouseholdState = {
   complete: (o: Item) => Promise<void>;
   reopen: (o: Item) => Promise<void>;
   skip: (o: Item) => Promise<void>;
+  /** fix a finished one: change it to done/skipped/missed, who did it, which day, and points */
+  editPast: (o: Item, edit: PastEdit) => Promise<void>;
   plan: (o: Item, date: ISODate | null, who?: string) => Promise<void>;
   unplan: (o: Item) => Promise<void>;
   closeOverdue: () => Promise<number>;
@@ -374,6 +392,27 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
         patchOccurrence(o.id, { status: 'open', completed_by: null, completed_at: null, closed_at: null }),
 
       skip: (o) => patchOccurrence(o.id, { status: 'skipped', closed_at: new Date().toISOString() }),
+
+      editPast: (o, e) =>
+        patchOccurrence(
+          o.id,
+          e.status === 'done'
+            ? {
+                status: 'done',
+                completed_by: e.by ?? userId,
+                completed_at: stampOn(e.day, o.completed_at),
+                closed_at: null,
+                effort: e.effort,
+                planned_by: o.planned_by ?? e.by ?? userId,
+              }
+            : {
+                status: e.status,
+                completed_by: null,
+                completed_at: null,
+                closed_at: stampOn(e.day, o.closed_at),
+                effort: e.effort,
+              },
+        ),
 
       plan: (o, date, who) => patchOccurrence(o.id, { planned_by: who ?? userId, planned_for: date }),
 

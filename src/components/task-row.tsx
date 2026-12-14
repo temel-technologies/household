@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, { SwipeableMethods, SwipeDirection } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
+import { PastTaskEditor } from '@/components/past-task-editor';
 import { Button, EffortPips, Icon, OwnerTag, Text } from '@/components/ui';
 import { formatShort, relativeDay, relativeDayInline } from '@/lib/dates';
 import { completedOn, Item } from '@/lib/occurrences';
@@ -134,6 +135,8 @@ export function TaskRow({ item }: { item: Item }) {
           ) : null}
         </Pressable>
       </ReanimatedSwipeable>
+
+      {expanded && done ? <PastTaskEditor item={item} onClose={() => setExpanded(false)} /> : null}
 
       {expanded && !done ? (
         <Animated.View entering={FadeIn.duration(150)} style={styles.actions}>
