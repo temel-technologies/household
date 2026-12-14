@@ -52,7 +52,7 @@ export default function EventEditor() {
     setError(null);
     try {
       await saveEvent({ title, notes, event_date: eventDate, event_time: time || null, assignees }, existing?.id, drafts);
-      closeTo('/calendar');
+      closeTo('/');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -65,7 +65,7 @@ export default function EventEditor() {
         <PageHeader
           eyebrow={isNew ? 'New event' : 'Edit event'}
           title={title.trim() || 'Untitled'}
-          right={<Button small kind="secondary" title="Cancel" onPress={() => closeTo('/calendar')} />}
+          right={<Button small kind="secondary" title="Cancel" onPress={() => closeTo('/')} />}
         />
       }>
       <Field label="What's happening" value={title} onChangeText={setTitle} placeholder="e.g. Mum's birthday dinner" autoFocus={isNew} />
@@ -188,7 +188,7 @@ export default function EventEditor() {
           onPress={async () => {
             if (!confirmDelete) return setConfirmDelete(true);
             await deleteEvent(existing.id);
-            closeTo('/calendar');
+            closeTo('/');
           }}
         />
       ) : null}

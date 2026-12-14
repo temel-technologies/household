@@ -39,7 +39,7 @@ export default function Log() {
   }, [items, filter, since]);
 
   return (
-    <Screen header={<PageHeader eyebrow="Activity" title="Log" back={{ label: 'Tasks', onPress: () => backTo('/') }} />}>
+    <Screen header={<PageHeader eyebrow="Activity" title="Log" back={{ label: 'Home', onPress: () => backTo('/') }} />}>
       <Segmented
         value={range}
         onChange={setRange}

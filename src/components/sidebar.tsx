@@ -14,7 +14,7 @@ type Section = {
   label: string;
   icon: SymbolName;
   /** Where the section lives; placeholders have none. */
-  href?: '/' | '/calendar' | '/finances' | '/settings';
+  href?: '/' | '/finances' | '/settings';
   /** Paths that belong to this section, for highlighting. */
   paths?: string[];
   /** Any path under this prefix also belongs to the section. */
@@ -24,18 +24,11 @@ type Section = {
 /** Modules of the household app. Entries without an href are placeholders. */
 export const SECTIONS: Section[] = [
   {
-    key: 'tasks',
-    label: 'Tasks',
-    icon: { ios: 'checklist', android: 'checklist', web: 'checklist' },
+    key: 'home',
+    label: 'Home',
+    icon: { ios: 'house', android: 'home', web: 'home' },
     href: '/',
-    paths: ['/', '/plan', '/tasks', '/log'],
-  },
-  {
-    key: 'calendar',
-    label: 'Calendar',
-    icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
-    href: '/calendar',
-    paths: ['/calendar'],
+    paths: ['/', '/plan', '/tasks', '/log', '/calendar'],
   },
   {
     key: 'finances',

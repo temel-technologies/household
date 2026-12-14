@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { CalendarPanel } from '@/components/calendar-panel';
 import { LogCard, PlanCard } from '@/components/dashboard-cards';
 import { TaskRow } from '@/components/task-row';
 import { Banner, Button, Empty, PageHeader, Screen, Section } from '@/components/ui';
@@ -146,6 +147,8 @@ export default function Today() {
           ))}
         </Section>
       ) : null}
+
+      <CalendarPanel />
     </Screen>
   );
 }

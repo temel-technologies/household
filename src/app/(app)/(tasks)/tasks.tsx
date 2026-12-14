@@ -38,7 +38,7 @@ export default function Tasks() {
         <PageHeader
           eyebrow={`${active.length} tasks · ~${Math.round(weeklyLoad)} pts/week`}
           title="All tasks"
-          back={{ label: 'Tasks', onPress: () => backTo('/') }}
+          back={{ label: 'Home', onPress: () => backTo('/') }}
         />
       }>
       {active.length === 0 ? <Empty title="No tasks yet" body="Start from the starter list or create your own." /> : null}

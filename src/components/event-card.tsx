@@ -45,7 +45,6 @@ export function EventCard({ event, showDate = true }: { event: CalendarEvent; sh
         { backgroundColor: p.surface, borderColor: p.border, opacity: past ? 0.6 : 1 },
         pressed && { opacity: 0.85 },
       ]}>
-      <View style={[styles.stripe, { backgroundColor: people.length === 1 ? people[0].color : p.accent }]} />
       <View style={styles.body}>
         <Text variant="label" numberOfLines={2}>
           {event.title}
@@ -76,12 +75,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
     paddingVertical: space.md,
-    paddingRight: space.lg,
+    paddingHorizontal: space.lg,
     borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
-  stripe: { width: 4, alignSelf: 'stretch' },
   body: { flex: 1, gap: 3 },
   avatars: { flexDirection: 'row', gap: -6 },
 });

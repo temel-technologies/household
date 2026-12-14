@@ -47,10 +47,19 @@ export default function Plan() {
   const [which, setWhich] = useState<'tomorrow' | 'today'>('tomorrow');
   const [showList, setShowList] = useState(false);
   const [history, setHistory] = useState<{ item: Item; decision: Decision; date: string }[]>([]);
-  const date = which === 'tomorrow' ? addDays(today, 1) : today;
-  const { passed, update: updatePasses } = usePasses(me?.user_id, date);
+  const tomorrow = addDays(today, 1);
+  const date = which === 'tomorrow' ? tomorrow : today;
+  const tomorrowPasses = usePasses(me?.user_id, tomorrow);
+  const todayPasses = usePasses(me?.user_id, today);
+  const { passed, update: updatePasses } = which === 'tomorrow' ? tomorrowPasses : todayPasses;
 
   const view = useMemo(() => planView(items, date), [items, date]);
+
+  // Cards still to decide on each day, for the badges on the switch.
+  const remaining = useMemo(() => {
+    const left = (d: string, skip: Set<string>) => planView(items, d).options.filter((o) => !o.planned_by && !skip.has(o.id)).length;
+    return { tomorrow: left(tomorrow, tomorrowPasses.passed), today: left(today, todayPasses.passed) };
+  }, [items, tomorrow, today, tomorrowPasses.passed, todayPasses.passed]);
 
   // Only the chosen day: tasks open on that day that nobody has claimed and I haven't passed on.
   // Overdue leftovers live in Today's Overdue section; big jobs coming later get a heads-up line.
@@ -90,13 +99,13 @@ export default function Plan() {
   });
 
   return (
-    <Screen header={<PageHeader eyebrow={formatShort(date)} title={`Plan ${which}`} back={{ label: 'Tasks', onPress: () => backTo('/') }} />}>
+    <Screen header={<PageHeader eyebrow={formatShort(date)} title={`Plan ${which}`} back={{ label: 'Home', onPress: () => backTo('/') }} />}>
       <Segmented
         value={which}
         onChange={setWhich}
         options={[
-          { value: 'tomorrow', label: 'Tomorrow' },
-          { value: 'today', label: 'Today' },
+          { value: 'tomorrow', label: 'Tomorrow', badge: remaining.tomorrow },
+          { value: 'today', label: 'Today', badge: remaining.today },
         ]}
       />
 

@@ -322,7 +322,8 @@ export function Segmented<T extends string | number>({
   value,
   onChange,
 }: {
-  options: { value: T; label: string }[];
+  /** `badge` shows a small count next to the label (hidden when 0) */
+  options: { value: T; label: string; badge?: number }[];
   value: T;
   onChange: (v: T) => void;
 }) {
@@ -337,10 +338,18 @@ export function Segmented<T extends string | number>({
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
             onPress={() => onChange(o.value)}
+            accessibilityLabel={o.badge ? `${o.label}, ${o.badge} left` : o.label}
             style={[styles.segment, active && { backgroundColor: p.surface, borderColor: p.border }]}>
             <Text variant="caption" color={active ? p.text : p.textMuted} style={{ fontWeight: '600' }}>
               {o.label}
             </Text>
+            {o.badge ? (
+              <View style={[styles.segmentBadge, { backgroundColor: p.accent }]}>
+                <Text variant="caption" color={p.onAccent} style={styles.segmentBadgeText}>
+                  {o.badge}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
         );
       })}
@@ -633,8 +642,13 @@ const styles = StyleSheet.create({
   },
   ownerText: { fontWeight: '600', flexShrink: 1 },
   segmented: { flexDirection: 'row', borderRadius: radius.md, padding: 3, gap: 3 },
+  segmentBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
+  segmentBadgeText: { fontSize: 11, lineHeight: 14, fontWeight: '700' },
   segment: {
     flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
     alignItems: 'center',
     paddingVertical: 7,
     borderRadius: radius.sm,
