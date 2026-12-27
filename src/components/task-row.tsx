@@ -19,7 +19,8 @@ const haptic = () => {
 
 /**
  * One occurrence. Swipe right → done, swipe left → skip. Tap the circle to complete,
- * tap the row for more actions (plan, hand to partner, edit).
+ * tap the row for more actions (credit someone else, plan, hand to partner, edit).
+ * Overdue rows always show who-did-it buttons, so the list can be cleared for everyone.
  */
 export function TaskRow({ item }: { item: Item }) {
   const p = usePalette();
@@ -35,10 +36,14 @@ export function TaskRow({ item }: { item: Item }) {
   const owner = memberById(done ? item.completed_by : item.planned_by);
   const partner = members.find((m) => m.user_id !== me?.user_id);
 
+  const markDone = (doneBy?: string[]) => {
+    haptic();
+    complete(item, doneBy);
+  };
+
   const onOpen = (direction: SwipeDirection) => {
     if (direction === SwipeDirection.RIGHT) {
-      haptic();
-      complete(item);
+      markDone();
     } else {
       skip(item);
     }
@@ -103,10 +108,7 @@ export function TaskRow({ item }: { item: Item }) {
             hitSlop={10}
             onPress={() => {
               if (done) reopen(item);
-              else {
-                haptic();
-                complete(item);
-              }
+              else markDone();
             }}
             style={[
               styles.check,
@@ -143,6 +145,26 @@ export function TaskRow({ item }: { item: Item }) {
 
       {expanded && done ? <PastTaskEditor item={item} onClose={() => setExpanded(false)} /> : null}
 
+      {partner && !done && (overdue || expanded) ? (
+        <View style={styles.actions}>
+          <Text variant="caption" color={p.textMuted}>
+            Who did it?
+          </Text>
+          {[...members]
+            .sort((a, b) => Number(b.user_id === me?.user_id) - Number(a.user_id === me?.user_id))
+            .map((m) => (
+              <Button
+                key={m.user_id}
+                small
+                kind="secondary"
+                title={m.user_id === me?.user_id ? 'Me' : m.display_name}
+                onPress={() => markDone([m.user_id])}
+              />
+            ))}
+          <Button small kind="secondary" title="Together" onPress={() => markDone(members.map((m) => m.user_id))} />
+        </View>
+      ) : null}
+
       {expanded && !done ? (
         <Animated.View entering={FadeIn.duration(150)} style={styles.actions}>
           {item.planned_by !== me?.user_id || (item.planned_for && item.planned_for !== today) ? (
@@ -156,17 +178,6 @@ export function TaskRow({ item }: { item: Item }) {
               kind="secondary"
               title={`Give to ${partner.display_name}`}
               onPress={() => plan(item, item.planned_for, partner.user_id)}
-            />
-          ) : null}
-          {partner ? (
-            <Button
-              small
-              kind="secondary"
-              title={`Done together with ${partner.display_name}`}
-              onPress={() => {
-                haptic();
-                complete(item, [partner.user_id]);
-              }}
             />
           ) : null}
           <Button small kind="secondary" title="Skip" onPress={() => skip(item)} />

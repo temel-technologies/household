@@ -51,8 +51,8 @@ type HouseholdState = {
   today: ISODate;
   refresh: () => Promise<void>;
   memberById: (id: string | null | undefined) => Member | undefined;
-  /** tick it off; `withIds` share the credit (points split evenly) */
-  complete: (o: Item, withIds?: string[]) => Promise<void>;
+  /** tick it off for whoever did it (you if left out); several people split the points evenly */
+  complete: (o: Item, doneBy?: string[]) => Promise<void>;
   reopen: (o: Item) => Promise<void>;
   skip: (o: Item) => Promise<void>;
   /** fix a finished one: change it to done/skipped/missed, who did it, which day, and points */
@@ -382,15 +382,17 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
         await refresh();
       },
 
-      complete: (o, withIds = []) =>
-        patchOccurrence(o.id, {
+      complete: (o, doneBy = []) => {
+        const by = doneBy[0] ?? userId;
+        return patchOccurrence(o.id, {
           status: 'done',
-          completed_by: userId,
-          completed_with: withIds.filter((id) => id !== userId),
+          completed_by: by,
+          completed_with: doneBy.filter((id) => id !== by),
           completed_at: new Date().toISOString(),
           effort: o.task.effort,
-          planned_by: o.planned_by ?? userId,
-        }),
+          planned_by: o.planned_by ?? by,
+        });
+      },
 
       reopen: (o) =>
         patchOccurrence(o.id, { status: 'open', completed_by: null, completed_with: [], completed_at: null, closed_at: null }),

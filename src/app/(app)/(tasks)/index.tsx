@@ -26,6 +26,7 @@ export default function Today() {
     return () => clearTimeout(t);
   }, [confirmClose]);
 
+  const overdueHint = partner ? 'Tap who did each one' : 'Swipe right if you did it';
   const openCount = view.mine.length + view.mineFlexible.length + view.available.length;
 
   return (
@@ -57,8 +58,8 @@ export default function Today() {
           accent={p.warn}
           subtitle={
             household?.auto_close_overdue
-              ? 'Past their window. Swipe right if you did it.'
-              : 'Past their window. Swipe right if you did it, or close them all (auto-close is in Settings).'
+              ? `Past their window. ${overdueHint}.`
+              : `Past their window. ${overdueHint}, or close them all (auto-close is in Settings).`
           }
           count={view.overdue.length}
           action={
