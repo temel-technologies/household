@@ -14,6 +14,29 @@ npx expo start --web --port 8090
 
 `.env.local` points the app at the local Supabase. For a hosted project, copy `.env.example` and fill in its URL and publishable key.
 
+## Food
+
+One page (`/food`) with the week's dinners, the grocery list and what goes off first, plus a planner that picks dinners around what needs using and the budget. The pack and portion maths is in `src/lib/food/plan.ts`; common foods (pack sizes, how long they keep, rough prices) are in `src/lib/food/catalog.ts`.
+
+Photo reading and recipe search run in a Supabase Edge Function (`supabase/functions/food`) so their keys never reach the app. Without keys the rest works, with saved and built-in dinners. To try them locally:
+
+```bash
+cp supabase/functions/.env.example supabase/functions/.env   # then fill in the two keys
+npx supabase functions serve food --env-file supabase/functions/.env
+```
+
+For a hosted project:
+
+```bash
+npx supabase db push
+npx supabase secrets set --env-file supabase/functions/.env
+npx supabase functions deploy food
+```
+
+- Photos and pasted links are read by Claude (Opus 5.6, which needs 30-day data retention on the Claude account).
+- Recipe ideas come from Spoonacular. Its terms only allow keeping a recipe's id, title and picture, so the rest is looked up again after an hour. The free plan has 50 points a day; planning a week uses about 5.
+- Each household is limited to 40 photo or link reads and 60 recipe lookups a day (`food_count_use`).
+
 ## Local test accounts
 
 Created against the **local** Supabase only (it doesn't exist anywhere else):

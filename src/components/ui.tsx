@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Member } from '@/lib/types';
 import { fonts, MAX_WIDTH, Palette, radius, space, usePalette } from '@/theme';
 
-type SymbolName = ComponentProps<typeof SymbolView>['name'];
+export type SymbolName = ComponentProps<typeof SymbolView>['name'];
 
 export function Icon({ name, size = 20, color }: { name: SymbolName; size?: number; color?: string }) {
   const p = usePalette();
@@ -509,8 +509,10 @@ export function Banner({
   );
 }
 
+const PLUS: SymbolName = { ios: 'plus', android: 'add', web: 'add' };
+
 /** Floating round action button, bottom-right, above the safe area. */
-export function Fab({ label, onPress }: { label: string; onPress: () => void }) {
+export function Fab({ label, icon = PLUS, onPress }: { label: string; icon?: SymbolName; onPress: () => void }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   return (
@@ -523,15 +525,15 @@ export function Fab({ label, onPress }: { label: string; onPress: () => void }) 
         { backgroundColor: p.accent, bottom: insets.bottom + space.xl },
         (pressed || hovered) && { transform: [{ scale: pressed ? 0.94 : 1.04 }] },
       ]}>
-      <Icon name={{ ios: 'plus', android: 'add', web: 'add' }} size={26} color={p.onAccent} />
+      <Icon name={icon} size={26} color={p.onAccent} />
     </Pressable>
   );
 }
 
 export type FabAction = { label: string; icon: SymbolName; onPress: () => void };
 
-/** A + that opens a short list of actions above it; tap outside or the × to close. */
-export function FabMenu({ label, actions }: { label: string; actions: FabAction[] }) {
+/** A + (or another icon) that opens a short list of actions above it; tap outside or the × to close. */
+export function FabMenu({ label, icon = PLUS, actions }: { label: string; icon?: SymbolName; actions: FabAction[] }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
@@ -577,7 +579,7 @@ export function FabMenu({ label, actions }: { label: string; actions: FabAction[
           (pressed || hovered) && { transform: [{ scale: pressed ? 0.94 : 1.04 }] },
         ]}>
         <Icon
-          name={open ? { ios: 'xmark', android: 'close', web: 'close' } : { ios: 'plus', android: 'add', web: 'add' }}
+          name={open ? { ios: 'xmark', android: 'close', web: 'close' } : icon}
           size={26}
           color={p.onAccent}
         />

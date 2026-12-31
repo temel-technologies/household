@@ -1,0 +1,92 @@
+/** Turn an ingredient line ("1 ½ cups black beans") into one of the household's foods and an amount of it. */
+import { CatalogEntry, foodKey, genericSpec, looseKey, lookup } from './catalog';
+import type { Food, FoodSpec, RawIngredient, Unit } from './types';
+
+const GRAMS: Record<string, number> = { g: 1, gram: 1, gr: 1, kg: 1000, kilogram: 1000, mg: 0.001, oz: 28.35, ounce: 28.35, lb: 453.6, pound: 453.6 };
+const MLS: Record<string, number> = {
+  ml: 1, milliliter: 1, millilitre: 1, l: 1000, liter: 1000, litre: 1000, cl: 10, dl: 100,
+  tsp: 5, teaspoon: 5, t: 5, tbsp: 15, tablespoon: 15, tb: 15, tbs: 15, cup: 240, c: 240, pint: 473, quart: 946, 'fl oz': 29.6, 'fluid ounce': 29.6,
+};
+const PACKS = new Set(['can', 'tin', 'pack', 'package', 'packet', 'pkg', 'jar', 'bottle', 'bag', 'box', 'carton', 'container', 'tub', 'bunch', 'head', 'loaf', 'block', 'ball']);
+/** too little to track */
+const TRACE = new Set(['pinch', 'dash', 'sprinkle', 'drop']);
+
+export function normalUnit(unit: string): string {
+  const u = unit.trim().toLowerCase().replace(/\.$/, '');
+  if (u in GRAMS || u in MLS) return u === 'teaspoon' || u === 't' ? 'tsp' : u === 'tablespoon' || u === 'tbs' || u === 'tb' ? 'tbsp' : u;
+  const s = u.replace(/(ch|sh|x)es$/, '$1').replace(/leaves$/, 'leaf').replace(/s$/, '');
+  if (s === 'teaspoon' || s === 'tablespoon') return s === 'teaspoon' ? 'tsp' : 'tbsp';
+  return s;
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** `amount` `unit` of a food in the food's own unit, or null when there's no sensible answer. */
+export function toBase(amount: number, unit: string, food: FoodSpec, odd: Record<string, number> = {}): number | null {
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const u = normalUnit(unit);
+  if (TRACE.has(u)) return 0;
+  const piece = u === '' || ['each', 'piece', 'serving', 'small', 'medium', 'large', 'whole', 'fillet', 'unit'].includes(u);
+  if (odd[u] !== undefined) return round(amount * odd[u]);
+  if (piece && odd.each !== undefined && u !== 'whole') return round(amount * odd.each);
+
+  const grams = u in GRAMS ? amount * GRAMS[u] : null;
+  const ml = u in MLS ? amount * MLS[u] : null;
+  const density = food.g_per_ml ?? 1;
+
+  if (food.unit === 'g') {
+    if (grams !== null) return round(grams);
+    if (ml !== null) return round(ml * (food.g_per_ml ?? 0.6));
+  } else if (food.unit === 'ml') {
+    if (ml !== null) return round(ml);
+    if (grams !== null) return round(grams / density);
+  } else {
+    if (grams !== null) return food.each_amount ? round(grams / food.each_amount) : 1;
+    if (ml !== null) return food.each_amount ? round((ml * (food.g_per_ml ?? 0.6)) / food.each_amount) : 1;
+  }
+  if (PACKS.has(u)) return round(amount * food.pack_size);
+  if (u === 'handful') return food.unit === 'each' ? round(30 / (food.each_amount ?? 30)) : round(amount * 30);
+  // pieces, slices, stalks…
+  if (food.unit === 'each') return round(amount);
+  return food.each_amount ? round(amount * food.each_amount) : round(amount * food.pack_size);
+}
+
+/** Which unit an unknown food should be kept in, going by how the recipe measures it. */
+function unitFor(unit: string): Unit {
+  const u = normalUnit(unit);
+  if (u in GRAMS) return 'g';
+  if (u === 'tsp' || u === 'tbsp' || u === 'cup' || u === 'c') return 'g';
+  return u in MLS ? 'ml' : 'each';
+}
+
+/** Finds foods by name, whichever of a food's names is used. */
+export function foodFinder(foods: Food[]): (name: string) => Food | undefined {
+  const byKey = new Map<string, Food>();
+  const add = (k: string, f: Food) => {
+    if (k && !byKey.has(k)) byKey.set(k, f);
+  };
+  for (const f of foods) add(foodKey(f.name), f);
+  for (const f of foods) {
+    const entry = lookup(f.name);
+    if (entry) add(`=${entry.spec.name}`, f);
+  }
+  return (name) => {
+    const entry = lookup(name);
+    return byKey.get(foodKey(name)) ?? (entry && byKey.get(`=${entry.spec.name}`)) ?? byKey.get(looseKey(name));
+  };
+}
+
+export type Matched = { food: Food | null; spec: FoodSpec; amount: number; text: string };
+
+/** Match one ingredient. `food` is null when the household hasn't used it yet; `spec` describes it either way. */
+export function matchIngredient(raw: RawIngredient, find: (name: string) => Food | undefined): Matched {
+  const food = find(raw.name) ?? null;
+  const entry: CatalogEntry | undefined = lookup(raw.name) ?? (food ? lookup(food.name) : undefined);
+  const spec: FoodSpec = food ?? entry?.spec ?? genericSpec(raw.name, unitFor(raw.unit), raw.aisle);
+  const amount = toBase(raw.amount, raw.unit, spec, entry && entry.spec.unit === spec.unit ? entry.units : {});
+  return { food, spec, amount: amount ?? 0, text: raw.text };
+}
+
+/** Meat or fish anywhere in it (used when a recipe doesn't say). */
+export const hasMeat = (names: string[]) =>
+  names.some((n) => lookup(n)?.meat || /\b(chicken|beef|pork|lamb|turkey|bacon|ham|sausage|fish|salmon|tuna|shrimp|prawn|anchov|chorizo|pepperoni|broth|stock)/i.test(n));

@@ -355,3 +355,10 @@ s3_region = "env(S3_REGION)"
 s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
+
+# Food module: photo reading and recipe search. Only signed-in people can call it.
+[functions.food]
+enabled = true
+verify_jwt = true
+import_map = "./functions/food/deno.json"
+entrypoint = "./functions/food/index.ts"
