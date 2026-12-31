@@ -9,6 +9,8 @@
     "expo": "~58.1.2",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "~58.0.6",
     "expo-haptics": "~58.0.8",
@@ -18,11 +20,14 @@
     "expo-linking": "~58.0.17",
     "expo-notifications": "~58.1.11",
     "expo-router": "~58.0.35",
+    "expo-sharing": "~58.0.25",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "fflate": "^0.8.4",
+    "heic-to": "^1.6.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -48,7 +53,7 @@
     "lint": "expo lint",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db": "supabase start -x vector,logflare,imgproxy,storage-api,edge-runtime,studio,postgres-meta"
+    "db": "supabase start -x vector,logflare,imgproxy,edge-runtime,studio,postgres-meta"
   },
   "private": true
 }

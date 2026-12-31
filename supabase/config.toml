@@ -362,3 +362,9 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/food/deno.json"
 entrypoint = "./functions/food/index.ts"
+
+[functions.receipts]
+enabled = true
+verify_jwt = true
+import_map = "./functions/receipts/deno.json"
+entrypoint = "./functions/receipts/index.ts"

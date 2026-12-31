@@ -37,6 +37,12 @@ npx supabase functions deploy food
 - Recipe ideas come from Spoonacular. Its terms only allow keeping a recipe's id, title and picture, so the rest is looked up again after an hour. The free plan has 50 points a day; planning a week uses about 5.
 - Each household is limited to 40 photo or link reads and 60 recipe lookups a day (`food_count_use`).
 
+## Receipts
+
+Parking receipts to claim back (`/receipts`), private to whoever added them. Upload a zip or photos; each one's price and date are read by Claude in the `receipts` Edge Function, then grouped by day. Anything that can't be read for certain is left blank to fill in. iPhone photos (HEIC) are converted in the browser, and the same photo is never added twice.
+
+It needs Supabase Storage (a private `receipts` bucket, made by the migration) and the same `ANTHROPIC_API_KEY` as Food. Serve every function locally with `npx supabase functions serve --env-file supabase/functions/.env`, or deploy this one with `npx supabase functions deploy receipts`. Each person is limited to 200 reads a day (`receipt_count_use`).
+
 ## Local test accounts
 
 Created against the **local** Supabase only (it doesn't exist anywhere else):

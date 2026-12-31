@@ -40,7 +40,8 @@
           "cameraPermission": "Take photos of receipts, grocery lists and recipes to add them to the app.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

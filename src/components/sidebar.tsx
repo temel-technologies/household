@@ -14,7 +14,7 @@ type Section = {
   label: string;
   icon: SymbolName;
   /** Where the section lives; placeholders have none. */
-  href?: '/' | '/finances' | '/food' | '/settings';
+  href?: '/' | '/finances' | '/food' | '/receipts' | '/settings';
   /** Paths that belong to this section, for highlighting. */
   paths?: string[];
   /** Any path under this prefix also belongs to the section. */
@@ -45,6 +45,14 @@ export const SECTIONS: Section[] = [
     href: '/food',
     paths: ['/food'],
     prefix: '/food',
+  },
+  {
+    key: 'receipts',
+    label: 'Receipts',
+    icon: { ios: 'doc.text', android: 'receipt_long', web: 'receipt_long' },
+    href: '/receipts',
+    paths: ['/receipts'],
+    prefix: '/receipts',
   },
 ];
 

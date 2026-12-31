@@ -79,12 +79,13 @@ export function Screen({
   children,
   header,
   scroll = true,
-}: PropsWithChildren<{ header?: ReactNode; scroll?: boolean }>) {
+  maxWidth = MAX_WIDTH,
+}: PropsWithChildren<{ header?: ReactNode; scroll?: boolean; maxWidth?: number }>) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const inShell = useContext(InShell);
   const inner = (
-    <View style={[styles.screenInner, { paddingTop: (inShell ? 0 : insets.top) + space.xl }]}>
+    <View style={[styles.screenInner, { maxWidth, paddingTop: (inShell ? 0 : insets.top) + space.xl }]}>
       {header}
       {children}
     </View>
@@ -601,7 +602,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   scrollContent: { flexGrow: 1, alignItems: 'center' },
-  screenInner: { width: '100%', maxWidth: MAX_WIDTH, paddingHorizontal: space.lg, paddingBottom: 112, gap: space.xl },
+  screenInner: { width: '100%', paddingHorizontal: space.lg, paddingBottom: 112, gap: space.xl },
   back: { flexDirection: 'row', alignItems: 'center', gap: 2, marginBottom: space.sm, alignSelf: 'flex-start' },
   pageHeader: { flexDirection: 'row', alignItems: 'flex-end', gap: space.md },
   section: { gap: space.sm },
