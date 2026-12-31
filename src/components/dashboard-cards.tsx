@@ -47,22 +47,33 @@ export function DashCard({
   );
 }
 
-/** Evening planning at a glance: what's open tomorrow, what's claimed, big jobs coming. */
-export function PlanCard() {
-  const p = usePalette();
-  const { items, today, me, members } = useHousehold();
+/** Tomorrow's open tasks, and how many of them someone has. */
+function useTomorrow() {
+  const { items, today, me } = useHousehold();
   const tomorrow = addDays(today, 1);
   const view = useMemo(() => planView(items, tomorrow), [items, tomorrow]);
-
   const upcoming = [...view.options, ...view.headsUp];
   const open = upcoming.filter((o) => !o.planned_by).length;
   const claimedBy = (id: string) => upcoming.filter((o) => o.planned_by === id && (o.planned_for === null || o.planned_for === tomorrow)).length;
-  const mine = me ? claimedBy(me.user_id) : 0;
-  const partner = members.find((m) => m.user_id !== me?.user_id);
+  return { view, open, claimedBy, mine: me ? claimedBy(me.user_id) : 0 };
+}
 
+/** It's past your planning time and you haven't picked anything for tomorrow. */
+export function useTimeToPlan(): boolean {
+  const { me } = useHousehold();
+  const { open, mine } = useTomorrow();
   const now = new Date();
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const timeToPlan = !!me && hhmm >= me.plan_reminder_time && mine === 0 && open > 0;
+  return !!me && hhmm >= me.plan_reminder_time && mine === 0 && open > 0;
+}
+
+/** Evening planning at a glance: what's open tomorrow, what's claimed, big jobs coming. */
+export function PlanCard() {
+  const p = usePalette();
+  const { me, members } = useHousehold();
+  const { view, open, claimedBy, mine } = useTomorrow();
+  const timeToPlan = useTimeToPlan();
+  const partner = members.find((m) => m.user_id !== me?.user_id);
 
   return (
     <DashCard

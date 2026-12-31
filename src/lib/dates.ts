@@ -108,3 +108,8 @@ export function relativeDayInline(iso: ISODate, today: ISODate): string {
   const label = relativeDay(iso, today);
   return label === 'Today' || label === 'Tomorrow' || label === 'Yesterday' ? label.toLowerCase() : label;
 }
+
+/** The day in a page address, or today when it's missing or not a date. */
+export function pickedDay(param: string | undefined, today: ISODate): ISODate {
+  return param && /^\d{4}-\d{2}-\d{2}$/.test(param) && !Number.isNaN(Date.parse(param)) ? param : today;
+}

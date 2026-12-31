@@ -7,7 +7,7 @@
  *   weekend  Saturday–Sunday
  *   week     Monday–Sunday
  *   month    the whole calendar month
- *   span     every_n_days: the whole interval; once: start_date → due_date
+ *   span     every_n_days: the whole interval; once: start_date → due_date, or open-ended with no due_date
  */
 
 import {
@@ -41,6 +41,9 @@ export type RecurrenceRule = {
 };
 
 export type Window = { start: ISODate; end: ISODate };
+
+/** Window end of a one-off nobody has given a date yet: it never goes overdue and sorts last. */
+export const NO_DATE: ISODate = '9999-12-31';
 
 /** Window kinds that make sense for each frequency; the first is the default. */
 export const WINDOW_OPTIONS: Record<Frequency, WindowKind[]> = {
@@ -155,7 +158,7 @@ function onceWindow(rule: RecurrenceRule): Window {
     case 'month':
       return { start: s, end: endOfMonth(s) };
     case 'span':
-      return { start: s, end: rule.due_date && rule.due_date >= s ? rule.due_date : s };
+      return { start: s, end: rule.due_date ? maxDate(rule.due_date, s) : NO_DATE };
   }
 }
 
@@ -201,6 +204,7 @@ export function describeRule(rule: RecurrenceRule): string {
   const window = windowKindLabel(rule.window_kind, rule.frequency, rule.weekday);
   switch (rule.frequency) {
     case 'once':
+      if (rule.window_kind === 'span' && !rule.due_date) return 'One-off · no date yet';
       if (rule.window_kind === 'span' && rule.due_date && rule.due_date !== rule.start_date) {
         return `One-off · ${formatDayMonth(rule.start_date)} – ${formatDayMonth(rule.due_date)}`;
       }
@@ -223,6 +227,7 @@ export function describeRule(rule: RecurrenceRule): string {
 
 /** Short label for an occurrence's window relative to today: "Today", "This weekend", "By Sun", "Overdue 2d". */
 export function windowLabel(w: Window, today: ISODate): string {
+  if (w.end === NO_DATE) return 'No date yet';
   if (w.end < today) {
     const days = diffDays(w.end, today);
     return `Overdue ${days}d`;

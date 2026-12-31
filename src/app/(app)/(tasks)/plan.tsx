@@ -150,7 +150,7 @@ export default function Plan() {
           title={!all.length ? 'Nothing coming up' : unclaimed ? 'All sorted' : 'Everything is spoken for'}
           body={
             !all.length
-              ? 'Add tasks with the + button.'
+              ? 'Add something with the bar below.'
               : unclaimed
                 ? `You passed on ${unclaimed} — still up for grabs for ${members.find((m) => m.user_id !== me?.user_id)?.display_name ?? 'your partner'}.`
                 : 'Every open task has someone on it.'

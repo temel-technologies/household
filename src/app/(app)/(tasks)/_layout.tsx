@@ -1,34 +1,28 @@
-import { router, Stack } from 'expo-router';
-import { View } from 'react-native';
+import { Stack, useGlobalSearchParams, usePathname } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
 
-import { FabMenu } from '@/components/ui';
-import { toISODate } from '@/lib/dates';
+import { AddBar } from '@/components/add-bar';
+import { pickedDay } from '@/lib/dates';
+import { useHousehold } from '@/providers/household';
 import { usePalette } from '@/theme';
 
 /**
- * The home section: one page (today's tasks, Plan and Log cards, the calendar),
- * with Plan, Log and All tasks opening as pages on top of it.
+ * The home section: one page (list or calendar), with Plan, Log and All tasks opening
+ * as pages on top of it, and the add bar under all of them.
  */
 export default function TasksLayout() {
   const p = usePalette();
+  const { today } = useHousehold();
+  const path = usePathname();
+  const { view, day } = useGlobalSearchParams<{ view?: string; day?: string }>();
   return (
-    <View style={{ flex: 1 }}>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }} />
-      <FabMenu
-        label="Add"
-        actions={[
-          {
-            label: 'New task',
-            icon: { ios: 'checklist', android: 'checklist', web: 'checklist' },
-            onPress: () => router.push({ pathname: '/task/[id]', params: { id: 'new' } }),
-          },
-          {
-            label: 'New event',
-            icon: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
-            onPress: () => router.push({ pathname: '/event/[id]', params: { id: 'new', date: toISODate() } }),
-          },
-        ]}
-      />
+    <View style={styles.flex}>
+      <View style={styles.flex}>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg } }} />
+      </View>
+      <AddBar day={path === '/' && view === 'calendar' ? pickedDay(day, today) : null} />
     </View>
   );
 }
+
+const styles = StyleSheet.create({ flex: { flex: 1 } });

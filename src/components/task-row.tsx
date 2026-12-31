@@ -6,10 +6,11 @@ import ReanimatedSwipeable, { SwipeableMethods, SwipeDirection } from 'react-nat
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
 import { PastTaskEditor } from '@/components/past-task-editor';
+import { DuePicker } from '@/components/task-fields';
 import { Button, EffortPips, Icon, OwnerTag, Text } from '@/components/ui';
 import { formatShort, relativeDay, relativeDayInline } from '@/lib/dates';
-import { completedOn, creditedTo, Item } from '@/lib/occurrences';
-import { windowLabel } from '@/lib/recurrence';
+import { completedOn, creditedTo, isUndated, Item } from '@/lib/occurrences';
+import { NO_DATE, windowLabel } from '@/lib/recurrence';
 import { useHousehold } from '@/providers/household';
 import { radius, space, usePalette } from '@/theme';
 
@@ -24,7 +25,7 @@ const haptic = () => {
  */
 export function TaskRow({ item }: { item: Item }) {
   const p = usePalette();
-  const { today, complete, reopen, skip, plan, unplan, memberById, members, me, eventById } = useHousehold();
+  const { today, complete, reopen, skip, plan, unplan, setDue, memberById, members, me, eventById } = useHousehold();
   const event = eventById(item.task.event_id);
   const swipeRef = useRef<SwipeableMethods>(null);
   const [expanded, setExpanded] = useState(false);
@@ -33,6 +34,7 @@ export function TaskRow({ item }: { item: Item }) {
 
   const done = item.status === 'done';
   const overdue = item.status === 'open' && item.window_end < today;
+  const undated = isUndated(item);
   const owner = memberById(done ? item.completed_by : item.planned_by);
   const partner = members.find((m) => m.user_id !== me?.user_id);
 
@@ -137,6 +139,8 @@ export function TaskRow({ item }: { item: Item }) {
 
           {owner && ownerLabel ? (
             <OwnerTag member={owner} label={ownerLabel} />
+          ) : undated ? (
+            <Button small kind="secondary" title="Set a date" onPress={() => setExpanded((e) => !e)} />
           ) : !done ? (
             <Button small kind="secondary" title="Take" onPress={() => plan(item, today)} />
           ) : null}
@@ -144,6 +148,18 @@ export function TaskRow({ item }: { item: Item }) {
       </ReanimatedSwipeable>
 
       {expanded && done ? <PastTaskEditor item={item} onClose={() => setExpanded(false)} /> : null}
+
+      {undated && expanded ? (
+        <View style={styles.dates}>
+          <DuePicker
+            due={null}
+            onChange={(due) => {
+              setExpanded(false);
+              if (due) setDue(item, due);
+            }}
+          />
+        </View>
+      ) : null}
 
       {partner && !done && (overdue || expanded) ? (
         <View style={styles.actions}>
@@ -192,8 +208,8 @@ export function TaskRow({ item }: { item: Item }) {
             }
           />
           <Text variant="caption" color={p.textFaint} style={styles.windowNote}>
-            Open {formatShort(item.window_start)}
-            {item.window_end !== item.window_start ? ` – ${formatShort(item.window_end)}` : ''}
+            {item.window_end === NO_DATE ? 'Added' : 'Open'} {formatShort(item.window_start)}
+            {item.window_end !== item.window_start && item.window_end !== NO_DATE ? ` – ${formatShort(item.window_end)}` : ''}
           </Text>
         </Animated.View>
       ) : null}
@@ -232,5 +248,6 @@ const styles = StyleSheet.create({
   actionLeft: { justifyContent: 'flex-start', marginRight: 'auto' },
   actionRight: { justifyContent: 'flex-end', marginLeft: 'auto' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm, paddingTop: space.sm, paddingLeft: 36 },
+  dates: { paddingTop: space.sm, paddingLeft: 36 },
   windowNote: { width: '100%' },
 });

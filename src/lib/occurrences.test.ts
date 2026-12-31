@@ -147,3 +147,23 @@ describe('formatPoints', () => {
     expect(formatPoints(10 / 3)).toBe('3.3');
   });
 });
+
+describe('tasks with no date', () => {
+  const t = task('someday', { frequency: 'once', window_kind: 'span', due_date: null });
+  const list = (extra: Partial<Occurrence> = {}) => enrich([occ('someday', '2026-12-01', '9999-12-31', extra)], [t]);
+
+  it('sit in their own list, whoever they are for', () => {
+    expect(todayView(list(), ME, TODAY).undated).toHaveLength(1);
+    expect(todayView(list(), ME, TODAY).available).toHaveLength(0);
+    expect(todayView(list({ planned_by: PARTNER }), ME, TODAY).undated).toHaveLength(1);
+  });
+  it('join my plan once I pick a day', () => {
+    const view = todayView(list({ planned_by: ME, planned_for: TODAY }), ME, TODAY);
+    expect(view.undated).toHaveLength(0);
+    expect(view.mineFlexible).toHaveLength(1);
+  });
+  it('come up in evening planning until someone has them', () => {
+    expect(planView(list(), TODAY).options).toHaveLength(1);
+    expect(planView(list({ planned_by: PARTNER }), TODAY).options).toHaveLength(0);
+  });
+});

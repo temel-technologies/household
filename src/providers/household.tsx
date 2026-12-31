@@ -5,7 +5,7 @@ import { addDays, ISODate, toISODate } from '@/lib/dates';
 import type { TaskTemplate } from '@/lib/defaults';
 import { defaultRemindDays } from '@/lib/defaults';
 import { enrich, Item } from '@/lib/occurrences';
-import { windowsToGenerate } from '@/lib/recurrence';
+import { NO_DATE, windowsBetween, windowsToGenerate } from '@/lib/recurrence';
 import { supabase } from '@/lib/supabase';
 import { prepWindow } from '@/lib/events';
 import type { CalendarEvent, EventDraft, Household, Member, Occurrence, PrepDraft, Task, TaskDraft } from '@/lib/types';
@@ -61,6 +61,12 @@ type HouseholdState = {
   unplan: (o: Item) => Promise<void>;
   closeOverdue: () => Promise<number>;
   saveTask: (draft: TaskDraft, id?: string) => Promise<void>;
+  /** add several at once; returns their ids so it can be undone */
+  addTasks: (drafts: TaskDraft[]) => Promise<string[]>;
+  /** undo addTasks */
+  removeTasks: (ids: string[]) => Promise<void>;
+  /** give a one-off a (new) last day; null = no date yet */
+  setDue: (o: Item, due: ISODate | null) => Promise<void>;
   archiveTask: (id: string) => Promise<void>;
   addTemplates: (templates: TaskTemplate[]) => Promise<void>;
   updateHousehold: (patch: Partial<Pick<Household, 'name' | 'auto_close_overdue'>>) => Promise<void>;
@@ -461,12 +467,49 @@ function HouseholdStore({ userId, children }: PropsWithChildren<{ userId: string
             .is('planned_by', null)
             .gte('window_end', today);
           if (d) throw d;
-          await supabase.from('task_occurrences').update({ effort: draft.effort }).eq('task_id', id).eq('status', 'open');
+          const open: Partial<Occurrence> = { effort: draft.effort };
+          // a one-off someone already has keeps its owner but moves to its new dates
+          if (draft.frequency === 'once') {
+            const [w] = windowsBetween(draft, draft.start_date, NO_DATE);
+            if (w) Object.assign(open, { window_start: w.start, window_end: w.end });
+          }
+          const { error: o } = await supabase.from('task_occurrences').update(open).eq('task_id', id).eq('status', 'open');
+          if (o) throw o;
         } else {
           const { error: e } = await supabase.from('tasks').insert({ ...draft, household_id: household.id });
           if (e) throw e;
         }
         await refresh();
+      },
+
+      addTasks: async (drafts) => {
+        if (!household || !drafts.length) return [];
+        const { data, error: e } = await supabase
+          .from('tasks')
+          .insert(drafts.map((d) => ({ ...d, household_id: household.id })))
+          .select('id');
+        if (e) throw e;
+        await refresh();
+        return (data as { id: string }[]).map((r) => r.id);
+      },
+
+      removeTasks: async (ids) => {
+        if (!ids.length) return;
+        const { error: e } = await supabase.from('tasks').update({ active: false }).in('id', ids);
+        if (e) throw e;
+        const { error: o } = await supabase.from('task_occurrences').delete().in('task_id', ids).eq('status', 'open');
+        if (o) throw o;
+        await refresh();
+      },
+
+      setDue: async (o, due) => {
+        const { error: e } = await supabase.from('tasks').update({ due_date: due }).eq('id', o.task_id);
+        if (e) {
+          setError(e.message);
+          return;
+        }
+        setTasks((prev) => prev.map((t) => (t.id === o.task_id ? { ...t, due_date: due } : t)));
+        await patchOccurrence(o.id, { window_end: due ?? NO_DATE });
       },
 
       archiveTask: async (id) => {

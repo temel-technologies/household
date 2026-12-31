@@ -41,7 +41,7 @@ export default function Tasks() {
           back={{ label: 'Home', onPress: () => backTo('/') }}
         />
       }>
-      {active.length === 0 ? <Empty title="No tasks yet" body="Start from the starter list or create your own." /> : null}
+      {active.length === 0 ? <Empty title="No tasks yet" body="Type one below, or browse the starter list." /> : null}
 
       {GROUPS.map((g) => {
         const list = active.filter((t) => !t.event_id && g.match.includes(t.frequency));

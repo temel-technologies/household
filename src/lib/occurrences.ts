@@ -1,6 +1,7 @@
 /** Pure selectors that sort occurrences into the lists each screen shows. */
 
 import { addDays, diffDays, ISODate, startOfWeek, toISODate } from './dates';
+import { NO_DATE } from './recurrence';
 import type { Occurrence, Task } from './types';
 
 export type Item = Occurrence & { task: Task };
@@ -20,6 +21,8 @@ const urgency = (a: Item, b: Item) =>
 
 export const isOpen = (o: Occurrence) => o.status === 'open';
 export const isOverdue = (o: Occurrence, today: ISODate) => o.status === 'open' && o.window_end < today;
+/** Jotted down without a date, and nobody has picked a day for it. */
+export const isUndated = (o: Occurrence) => o.status === 'open' && o.window_end === NO_DATE && o.planned_for === null;
 export const covers = (o: Occurrence, date: ISODate) => o.window_start <= date && date <= o.window_end;
 
 /** Is this person doing it on `date`? (assigned with no day, or planned for that day or earlier) */
@@ -52,11 +55,13 @@ export type TodayView = {
   /** claimed by someone for a later day — spoken for, so not up for grabs */
   later: Item[];
   available: Item[];
+  /** no date yet, whoever it's for */
+  undated: Item[];
   done: Item[];
 };
 
 export function todayView(items: Item[], me: string, today: ISODate): TodayView {
-  const view: TodayView = { overdue: [], mine: [], mineFlexible: [], others: [], later: [], available: [], done: [] };
+  const view: TodayView = { overdue: [], mine: [], mineFlexible: [], others: [], later: [], available: [], undated: [], done: [] };
   for (const o of items) {
     if (o.status === 'done') {
       if (completedOn(o) === today) view.done.push(o);
@@ -65,6 +70,7 @@ export function todayView(items: Item[], me: string, today: ISODate): TodayView 
     if (o.status !== 'open') continue;
     if (o.window_end < today) view.overdue.push(o);
     else if (o.window_start > today) continue;
+    else if (isUndated(o)) view.undated.push(o);
     else if (!o.planned_by) view.available.push(o);
     else if (o.planned_for && o.planned_for > today) view.later.push(o);
     else if (o.planned_by === me) (o.window_end === today ? view.mine : view.mineFlexible).push(o);
@@ -76,6 +82,7 @@ export function todayView(items: Item[], me: string, today: ISODate): TodayView 
   view.others.sort(urgency);
   view.later.sort((a, b) => (a.planned_for ?? '').localeCompare(b.planned_for ?? ''));
   view.available.sort(urgency);
+  view.undated.sort((a, b) => a.created_at.localeCompare(b.created_at));
   view.done.sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? ''));
   return view;
 }
@@ -93,6 +100,8 @@ export function planView(items: Item[], date: ISODate): PlanView {
   const view: PlanView = { options: [], carryOver: [], headsUp: [] };
   for (const o of items) {
     if (o.status !== 'open') continue;
+    // someone's undated task isn't a pick for this day; unclaimed ones come up as cards
+    if (isUndated(o) && o.planned_by) continue;
     if (covers(o, date)) view.options.push(o);
     else if (o.window_end < date) view.carryOver.push(o);
     else if (o.task.remind_days_before > 0 && diffDays(date, o.window_start) <= o.task.remind_days_before) {
