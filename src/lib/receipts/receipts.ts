@@ -47,10 +47,13 @@ export function nextToSubmit(receipts: Receipt[], id: string): Receipt | null {
   return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find((r) => !r.submitted_at && isComplete(r)) ?? null;
 }
 
-/** "parking-2026-12-29-18.00.jpg", leaving out whatever isn't known. */
+/** "2026-12-29_18.00.jpg": date first so files sort by day, and no "$" or spaces, which some upload forms reject. */
 export function downloadName(r: Pick<Receipt, 'receipt_date' | 'amount_cents'>): string {
-  return ['parking', r.receipt_date, r.amount_cents === null ? null : (r.amount_cents / 100).toFixed(2)].filter(Boolean).join('-') + '.jpg';
+  return `${r.receipt_date ?? 'no-date'}_${r.amount_cents === null ? 'no-total' : (r.amount_cents / 100).toFixed(2)}.jpg`;
 }
+
+/** What the list calls it: the download name, or the original file name until the date and price are known. */
+export const displayName = (r: Receipt) => (isComplete(r) ? downloadName(r) : r.file_name);
 
 /** "$18", "18.5" or "18,50" to cents; null when it isn't an amount. */
 export function parseAmount(text: string): number | null {

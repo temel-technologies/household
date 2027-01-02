@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { downloadName, groupByDay, isISODate, nextToSubmit, parseAmount, Receipt, totals } from './receipts';
+import { displayName, downloadName, groupByDay, isISODate, nextToSubmit, parseAmount, Receipt, totals } from './receipts';
 import { fingerprint, listZip, readZipEntry } from './zip';
 
 const r = (id: string, receipt_date: string | null, amount_cents: number | null, submitted = false): Receipt => ({
@@ -33,9 +33,10 @@ describe('nextToSubmit', () => {
   });
 });
 
-it('names downloads by day and price', () => {
-  expect(downloadName(list[0])).toBe('parking-2026-12-29-18.00.jpg');
-  expect(downloadName(r('x', null, null))).toBe('parking.jpg');
+it('names receipts by date and total', () => {
+  expect(downloadName(list[0])).toBe('2026-12-29_18.00.jpg');
+  expect(downloadName(r('x', null, null))).toBe('no-date_no-total.jpg');
+  expect(list.map(displayName)).toEqual(['2026-12-29_18.00.jpg', '2026-12-29_6.50.jpg', '2026-12-23_22.00.jpg', 'IMG_4.jpg', 'IMG_5.jpg']);
 });
 
 it('reads typed amounts', () => {

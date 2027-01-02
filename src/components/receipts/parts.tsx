@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, Icon, SymbolName, Text } from '@/components/ui';
 import { formatMoney } from '@/lib/finance/analysis';
-import { isComplete, Receipt } from '@/lib/receipts/receipts';
+import { displayName, isComplete, Receipt } from '@/lib/receipts/receipts';
 import { useAddReceipts } from '@/lib/receipts/use-add-receipts';
 import { useReceipts } from '@/providers/receipts';
 import { radius, space, usePalette } from '@/theme';
@@ -46,7 +46,7 @@ function Pill({ title, label, icon, tone, onPress }: { title: string; label?: st
 export function ReceiptRow({ receipt: r, first, selected, onOpen }: { receipt: Receipt; first: boolean; selected?: boolean; onOpen: () => void }) {
   const p = usePalette();
   const { thumbs, download, setSubmitted } = useReceipts();
-  const name = `${priceOf(r)}, ${r.file_name}`;
+  const name = `${priceOf(r)}, ${displayName(r)}`;
   return (
     <View style={[styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.border }, selected && { backgroundColor: p.accentSoft }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${name}`} accessibilityState={{ selected }} onPress={onOpen} style={({ pressed }) => [styles.open, pressed && { opacity: 0.6 }]}>
@@ -56,7 +56,7 @@ export function ReceiptRow({ receipt: r, first, selected, onOpen }: { receipt: R
             {priceOf(r)}
           </Text>
           <Text variant="caption" color={p.textMuted} numberOfLines={1}>
-            {r.file_name}
+            {displayName(r)}
           </Text>
         </View>
       </Pressable>
