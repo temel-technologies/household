@@ -2,9 +2,9 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AddLine } from '@/components/food/add-line';
+import { AddRecipe } from '@/components/food/add-recipe';
 import { DinnerImage, ideaFacts } from '@/components/food/parts';
-import { Banner, Button, Empty, PageHeader, Screen, Text } from '@/components/ui';
+import { Button, Empty, PageHeader, Screen, Text } from '@/components/ui';
 import { WEEKDAY_SHORT, weekday } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
 import type { ReadyIdea } from '@/lib/food/ideas';
@@ -17,8 +17,8 @@ import { MAX_WIDTH, radius, space, usePalette } from '@/theme';
 export default function PickDinners() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const { budget, scan, scanLink } = useFood();
-  const { nights, filters, setFilters, suggestions, picks, search, searching, note, cents, pickNew } = useFoodPlan();
+  const { budget } = useFood();
+  const { nights, filters, setFilters, suggestions, picks, search, searching, note, cents } = useFoodPlan();
   const over = cents > budget;
 
   const chip = (label: string, on: boolean, flip: () => void) => (
@@ -36,7 +36,7 @@ export default function PickDinners() {
 
   return (
     <View style={styles.flex}>
-      <Screen header={<PageHeader eyebrow={`${nights.length} free ${nights.length === 1 ? 'night' : 'nights'}`} title="Pick your dinners" back={{ label: 'Use these up', onPress: () => closeTo('/food/plan') }} />}>
+      <Screen header={<PageHeader eyebrow={`${nights.length} free ${nights.length === 1 ? 'night' : 'nights'}`} title="Pick your dinners" back={{ label: 'Add dinners', onPress: () => closeTo('/food/plan') }} />}>
         <View style={styles.chips}>
           {chip('Under 600 cal', !!filters.maxCalories, () => setFilters({ ...filters, maxCalories: filters.maxCalories ? null : 600 }))}
           {chip('Under 30 min', !!filters.maxMinutes, () => setFilters({ ...filters, maxMinutes: filters.maxMinutes ? null : 30 }))}
@@ -63,24 +63,7 @@ export default function PickDinners() {
         )}
 
         <Button kind="secondary" title="More ideas" loading={searching} onPress={() => search(true)} />
-        <View style={{ gap: space.sm }}>
-          <AddLine
-            url
-            placeholder="Paste a recipe link"
-            onAdd={async (url) => {
-              const id = await scanLink(url, 'plan');
-              if (id) pickNew(id);
-              return !!id;
-            }}
-          />
-          {scan?.status === 'reading' && scan.from === 'link' ? (
-            <Text variant="caption" color={p.textMuted}>
-              Reading the recipe. This can take up to a minute.
-            </Text>
-          ) : scan?.status === 'error' ? (
-            <Banner tone="warn" title={scan.message} />
-          ) : null}
-        </View>
+        <AddRecipe />
       </Screen>
 
       <View style={[styles.bar, { backgroundColor: p.surface, borderTopColor: p.border, paddingBottom: insets.bottom + space.md }]}>

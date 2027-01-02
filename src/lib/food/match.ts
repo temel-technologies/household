@@ -95,3 +95,61 @@ export function matchIngredient(raw: RawIngredient, find: (name: string) => Food
 /** Meat or fish anywhere in it (used when a recipe doesn't say). */
 export const hasMeat = (names: string[]) =>
   names.some((n) => lookup(n)?.meat || /\b(chicken|beef|pork|lamb|turkey|bacon|ham|sausage|fish|salmon|tuna|shrimp|prawn|anchov|chorizo|pepperoni|broth|stock)/i.test(n));
+
+const FRACTIONS: Record<string, number> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125 };
+const NUMBER = String.raw`\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?\s*[¼½¾⅓⅔⅛]|[¼½¾⅓⅔⅛]|\d+(?:\.\d+)?`;
+const LEADING = new RegExp(String.raw`^(${NUMBER})(?:\s*(?:-|–|to)\s*(${NUMBER}))?\s*(.*)$`, 'i');
+const PIECES = new Set(['clove', 'slice', 'stalk', 'stick', 'sprig', 'leaf', 'piece', 'fillet', 'handful', 'serving', 'small', 'medium', 'large', 'whole', 'ear', 'rasher', 'strip', 'cube', 'sheet']);
+
+/** "1 1/2", "1½", "3/4" → a number */
+function toNumber(text: string): number {
+  return text
+    .replace(/[¼½¾⅓⅔⅛]/g, (f) => ` ${FRACTIONS[f]}`)
+    .trim()
+    .split(/\s+/)
+    .reduce((t, part) => {
+      const [a, b] = part.split('/').map(Number);
+      return t + (b === undefined ? a : b ? a / b : 0);
+    }, 0);
+}
+
+const isUnit = (word: string) => {
+  const u = normalUnit(word);
+  return u in GRAMS || u in MLS || PACKS.has(u) || TRACE.has(u) || PIECES.has(u);
+};
+
+/** One typed line, "2 cans of black beans" or "500g chicken, diced". No amount means one of it. */
+export function parseIngredient(line: string): RawIngredient | null {
+  const text = line.trim().replace(/^[-*•·]\s*/, '').replace(/^\d+[.)]\s+(?=\d)/, '').slice(0, 300);
+  if (!/[a-z]/i.test(text)) return null;
+  let amount = 1;
+  let rest = text;
+  const first = LEADING.exec(text);
+  if (first) {
+    amount = toNumber(first[2] ?? first[1]);
+    rest = first[3];
+    // "2 x 400g cans of tomatoes"
+    const each = /^x\s*(\d.*)$/i.exec(rest);
+    const second = each && LEADING.exec(each[1]);
+    if (second) {
+      amount *= toNumber(second[1]);
+      rest = second[3];
+    } else rest = rest.replace(/^x\s+/i, '');
+  }
+  const two = /^(fl\.?\s*oz|fluid ounces?)\b\.?\s*(.*)$/i.exec(rest);
+  const word = /^([a-z]+)\.?(?:\s+(.*))?$/i.exec(rest);
+  let unit = '';
+  if (first && two?.[2]) [unit, rest] = ['fl oz', two[2]];
+  else if (word?.[2] && isUnit(word[1]) && (first || TRACE.has(normalUnit(word[1])))) [unit, rest] = [word[1], word[2]];
+  // "400g can of tomatoes": the weight is the amount, the can says which tomatoes
+  const tin = /^(?:cans?|tins?)\s+(?:of\s+)?(.+)$/i.exec(rest);
+  if (tin) rest = tin[1];
+  let name = rest.replace(/^of\s+/i, '').trim();
+  if (tin || ['can', 'tin'].includes(normalUnit(unit))) {
+    const canned = lookup(`canned ${name}`);
+    if (canned && canned !== lookup(name)) name = `canned ${name}`;
+  }
+  return name && amount > 0 && amount < 100_000 ? { name, amount, unit, text } : null;
+}
+
+export const parseIngredients = (text: string): RawIngredient[] => text.split('\n').slice(0, 60).flatMap((l) => parseIngredient(l) ?? []);

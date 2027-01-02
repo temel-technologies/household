@@ -1,8 +1,10 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { AddRecipe } from '@/components/food/add-recipe';
 import { EnvelopeLeft } from '@/components/food/envelope-left';
 import { DatePill, listCard, Row, Stepper, Tick } from '@/components/food/parts';
+import { PickedDinners } from '@/components/food/picked';
 import { Button, Card, Empty, PageHeader, Screen, Section, Text } from '@/components/ui';
 import { addDays, formatDayMonth, startOfWeek } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
@@ -17,16 +19,22 @@ export default function UseUp() {
   const p = usePalette();
   const { today } = useHousehold();
   const { budget, setBudget } = useFood();
-  const { monday, nights, expiring, tooSoon, isUsing, toggleUsing, search } = useFoodPlan();
+  const { monday, nights, expiring, tooSoon, isUsing, toggleUsing, search, picks } = useFoodPlan();
   const suggest = () => {
     // runs while the next page is already showing saved and built-in dinners
     search(false);
     router.push('/food/plan/pick');
   };
   return (
-    <Screen header={<PageHeader eyebrow={`${formatDayMonth(monday)} to ${formatDayMonth(addDays(monday, 6))}`} title="Use these up first" back={{ label: 'Food', onPress: () => backTo('/food') }} />}>
+    <Screen header={<PageHeader eyebrow={`${formatDayMonth(monday)} to ${formatDayMonth(addDays(monday, 6))}`} title="Add dinners" back={{ label: 'Food', onPress: () => backTo('/food') }} />}>
+      {picks.length ? (
+        <Section title="Picked so far" count={picks.length}>
+          <PickedDinners />
+        </Section>
+      ) : null}
+      {nights.length ? <AddRecipe /> : null}
       {expiring.length ? (
-        <Section title="Going off that week">
+        <Section title="Use these up first">
           <Card style={listCard}>
             {expiring.map(({ food, lots, useBy }, i) => (
               <Row
@@ -74,7 +82,9 @@ export default function UseUp() {
         </Card>
       </Section>
       <View style={styles.foot}>
-        {nights.length ? <Button title="Suggest dinners" onPress={suggest} /> : <Empty title="Every night already has a dinner" body="Open one from the Food page to change it." />}
+        {picks.length ? <Button title={`Review ${picks.length} ${picks.length === 1 ? 'dinner' : 'dinners'}`} onPress={() => router.push('/food/plan/review')} /> : null}
+        {picks.length < nights.length ? <Button kind={picks.length ? 'secondary' : 'primary'} title={picks.length ? 'Suggest more dinners' : 'Suggest dinners'} onPress={suggest} /> : null}
+        {nights.length ? null : <Empty title="Every night already has a dinner" body="Open one from the Food page to change it." />}
       </View>
     </Screen>
   );

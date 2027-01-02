@@ -6,7 +6,7 @@ import { addDays, ISODate, maxDate, minDate, startOfWeek } from '@/lib/dates';
 import { cachedDetails, FoodApiError, loadDetails, readLink, readPhoto, ReadFood, ReadResult } from '@/lib/food/api';
 import { lookup } from '@/lib/food/catalog';
 import { isNewFood, matchIdeas, ReadyIdea, recipeIdea, SPOON, specOf } from '@/lib/food/ideas';
-import { foodFinder, toBase } from '@/lib/food/match';
+import { foodFinder, parseIngredients, toBase } from '@/lib/food/match';
 import { preparePhoto } from '@/lib/food/photo';
 import {
   cookChanges, FoodUse, formatAmount, formatPacks, handAdjust, LEFTOVER_DAYS, leftoverPortions, listPacks, PlannedDinner, planWeek, scaleNeeds, sealedUseBy,
@@ -66,6 +66,8 @@ type FoodState = Snapshot & {
   /** things the dinners need that were taken off the list by hand */
   takenOff: Food[];
   putBack: (food: Food) => Promise<boolean>;
+  /** save a typed-in recipe; gives back its id */
+  addRecipe: (r: { title: string; servings: number; ingredients: string; method: string }) => Promise<string | null>;
   addToPantry: (text: string) => Promise<boolean>;
   openPack: (lot: Lot) => Promise<boolean>;
   updateLot: (id: string, patch: Partial<Pick<Lot, 'amount' | 'use_by'>>) => Promise<boolean>;
@@ -642,6 +644,29 @@ export function FoodProvider({ children }: PropsWithChildren) {
           await update('foods', food.id, { list_adjust: 0, list_adjust_until: null });
           await rebuild();
         }),
+
+      addRecipe: async (r) => {
+        let id: string | null = null;
+        await act(async () => {
+          const s = await fetchAll();
+          const typed: Idea = {
+            key: 'typed', recipeId: null, externalId: null, title: r.title, image: null, sourceUrl: null, sourceName: null, servings: r.servings,
+            minutes: null, calories: null, vegetarian: false, ingredients: parseIngredients(r.ingredients), needs: null, steps: [],
+          };
+          const m = matchIdeas([typed], s.foods);
+          const { needs } = await settle([m.ideas[0].needs], m.foods);
+          const row = {
+            household_id: need(),
+            title: r.title.trim().slice(0, 200),
+            servings: clampInt(r.servings, 1, 50),
+            ingredients: needs[0],
+            steps: r.method.split('\n').map((l) => l.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean),
+          };
+          id = (must(await supabase.from('recipes').insert(row).select('id').single()) as { id: string }).id;
+          await refresh();
+        });
+        return id;
+      },
 
       addToPantry: (text) =>
         act(async () => {

@@ -1,12 +1,12 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
-import { DinnerImage, listCard, Row, Stepper } from '@/components/food/parts';
+import { listCard, Row, Stepper } from '@/components/food/parts';
+import { PickedDinners } from '@/components/food/picked';
 import { Banner, Button, Card, PageHeader, Screen, Section, Text } from '@/components/ui';
-import { WEEKDAY_SHORT, weekday } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
-import { formatAmount, formatPacks, leftoverPortions } from '@/lib/food/plan';
+import { formatAmount, formatPacks } from '@/lib/food/plan';
 import { backTo, closeTo } from '@/lib/navigation';
 import { useFood } from '@/providers/food';
 import { useFoodPlan } from '@/providers/food-plan';
@@ -15,7 +15,7 @@ import { usePalette } from '@/theme';
 export default function ReviewPlan() {
   const p = usePalette();
   const { budget, error, clearError, lockWeek } = useFood();
-  const { monday, picks, plan, cents, uses, eaters, setEaters, toggle } = useFoodPlan();
+  const { monday, picks, plan, cents, uses, eaters, setEaters } = useFoodPlan();
   const [busy, setBusy] = useState(false);
   if (!picks.length && !busy) return <Redirect href="/food/plan" />;
 
@@ -39,33 +39,10 @@ export default function ReviewPlan() {
   };
 
   return (
-    <Screen header={<PageHeader title="Your week" back={{ label: 'Pick your dinners', onPress: () => closeTo('/food/plan/pick') }} />}>
+    <Screen header={<PageHeader title="Your week" back={{ label: 'Back', onPress: () => closeTo('/food/plan') }} />}>
       {error ? <Banner tone="error" title="That didn't work" body={error} action={<Button small kind="ghost" title="OK" onPress={clearError} />} /> : null}
       <Section title="Dinners">
-        <Card style={listCard}>
-          {picks.map(({ idea, date }, i) => {
-            const lunches = leftoverPortions(idea.servings, eaters);
-            return (
-              <Row
-                key={idea.key}
-                first={!i}
-                lead={
-                  <>
-                    <Text variant="caption" color={p.textMuted} style={styles.day}>
-                      {WEEKDAY_SHORT[weekday(date)]}
-                    </Text>
-                    <DinnerImage uri={idea.image} height={40} width={40} rounded />
-                  </>
-                }
-                title={idea.title}
-                label={`Open ${idea.title}`}
-                onPress={() => router.push({ pathname: '/food/plan/recipe', params: { key: idea.key } })}
-                detail={lunches ? `${lunches} ${lunches === 1 ? 'portion' : 'portions'} left for lunches` : undefined}
-                trail={<Button small kind="ghost" title="Remove" onPress={() => toggle(idea.key)} />}
-              />
-            );
-          })}
-        </Card>
+        <PickedDinners />
         <Card>
           <Stepper label="Eating each night" value={eaters} max={20} onChange={setEaters} />
         </Card>
@@ -121,5 +98,3 @@ export default function ReviewPlan() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({ day: { width: 30, fontWeight: '600' } });

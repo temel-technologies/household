@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CATALOG_NAMES, lookup } from './catalog';
-import { foodFinder, matchIngredient, toBase } from './match';
+import { foodFinder, matchIngredient, parseIngredient, parseIngredients, toBase } from './match';
 import { assignNights, cookChanges, formatAmount, leftoverPortions, listPacks, planWeek, rankIdeas, scaleNeeds } from './plan';
 import { reconcile } from './receipt';
 import { STARTER_IDEAS } from './starters';
@@ -167,6 +167,37 @@ describe('reading ingredients', () => {
       expect(lookup(i.name), i.name).toBeDefined();
       expect(matchIngredient(i, find).amount, `${idea.title}: ${i.name}`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('typed-in recipes', () => {
+  const read = (line: string) => {
+    const r = parseIngredient(line)!;
+    return [Number(r.amount.toFixed(3)), r.unit, r.name];
+  };
+  it('reads amounts, units and names', () => {
+    expect(read('500g chicken breast')).toEqual([500, 'g', 'chicken breast']);
+    expect(read('2 cans of black beans')).toEqual([2, 'cans', 'black beans']);
+    expect(read('1 1/2 cups rice')).toEqual([1.5, 'cups', 'rice']);
+    expect(read('1½ tbsp. soy sauce')).toEqual([1.5, 'tbsp', 'soy sauce']);
+    expect(read('¾ cup milk')).toEqual([0.75, 'cup', 'milk']);
+    expect(read('2-3 onions, sliced')).toEqual([3, '', 'onions, sliced']);
+    expect(read('2 x 400g cans tomatoes')).toEqual([800, 'g', 'canned tomatoes']);
+    expect(read('1 can tomatoes')).toEqual([1, 'can', 'canned tomatoes']);
+    expect(read('8 fl oz cream')).toEqual([8, 'fl oz', 'cream']);
+    expect(read('- 8 tortillas')).toEqual([8, '', 'tortillas']);
+    expect(read('pinch of salt')).toEqual([1, 'pinch', 'salt']);
+  });
+  it('takes a bare name as one of it, and keeps words that only look like units', () => {
+    expect(read('Cheddar')).toEqual([1, '', 'Cheddar']);
+    expect(read('large eggs')).toEqual([1, '', 'large eggs']);
+    expect(read('1 can')).toEqual([1, '', 'can']);
+  });
+  it('skips blank lines', () => expect(parseIngredients('\n2 limes\n\n  \n---\n')).toHaveLength(1));
+  it('lands on the right foods and amounts', () => {
+    const find = foodFinder([...foods.values()]);
+    const got = parseIngredients('2 cans of black beans\n1 lb ground beef\n2 x 400g cans tomatoes').map((r) => matchIngredient(r, find));
+    expect(got.map((m) => [m.food?.name, m.amount])).toEqual([['Black beans', 400], ['Ground beef', 453.6], ['Canned tomatoes', 800]]);
   });
 });
 
