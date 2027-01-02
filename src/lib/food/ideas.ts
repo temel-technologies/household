@@ -1,6 +1,7 @@
 /** Matches dinner ideas to the household's foods, inventing stand-ins for foods it hasn't used yet. */
 import { foodKey } from './catalog';
 import { foodFinder, hasMeat, matchIngredient } from './match';
+import { pictureOf } from './starters';
 import type { Food, FoodSpec, Idea, Need, Recipe } from './types';
 
 export type ReadyIdea = Idea & { needs: Need[] };
@@ -47,7 +48,7 @@ export function recipeIdea(r: Recipe, foods: Map<string, Food>): Idea {
     recipeId: r.id,
     externalId: r.external_id,
     title: r.title,
-    image: r.image_url,
+    image: pictureOf(r),
     sourceUrl: r.source_url,
     sourceName: r.source_name,
     servings: r.servings ?? 2,

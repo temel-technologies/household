@@ -1,6 +1,6 @@
 /** A dozen fun dinners the app always has, so planning works before you've added any recipes of your own. */
 import { hasMeat } from './match';
-import type { Idea } from './types';
+import type { Idea, Recipe } from './types';
 
 type Line = [name: string, amount: number, unit: string];
 type Starter = { id: string; title: string; servings: number; minutes: number; calories: number; lines: Line[]; steps: string[] };
@@ -20,12 +20,35 @@ const STARTERS: Starter[] = [
   { id: 'black-bean-burgers', title: 'Black bean burgers', servings: 2, minutes: 30, calories: 510, lines: [['Black beans', 200, 'g'], ['Burger buns', 2, 'each'], ['Breadcrumbs', 50, 'g'], ['Eggs', 1, 'each'], ['Avocados', 1, 'each'], ['Tomatoes', 1, 'each'], ['Paprika', 1, 'tsp']], steps: ['Mash the beans with breadcrumbs, egg and paprika.', 'Shape 2 patties and chill 10 minutes.', 'Fry 4 minutes a side.', 'Serve on buns with avocado and tomato.'] },
 ];
 
+/** Openly licensed photos for the built-in dinners. The licences ask for the photographer to be named, which the recipe page does. */
+type Photo = { url: string; by: string; licence: string; page: string };
+const PHOTOS: Record<string, Photo> = {
+  'bean-tacos': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/33/Fish_tacos_6-13-2016_%2811_of_32%29.jpg/500px-Fish_tacos_6-13-2016_%2811_of_32%29.jpg', by: 'Wheeler Cowperthwaite', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Fish_tacos_6-13-2016_(11_of_32).jpg' },
+  'smash-burgers': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Classic_double_cheeseburger.jpg/500px-Classic_double_cheeseburger.jpg', by: 'Kjoonlee', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Classic_double_cheeseburger.jpg' },
+  'peanut-noodles': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Peanut_noodles_%284260867491%29.jpg/500px-Peanut_noodles_%284260867491%29.jpg', by: 'Karen and Brad Emerson', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Peanut_noodles_(4260867491).jpg' },
+  'pepperoni-pizza': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/Pepperoni_Pizza_from_Fellini%E2%80%99s_Pizza.jpg/500px-Pepperoni_Pizza_from_Fellini%E2%80%99s_Pizza.jpg', by: 'BullDawg2021', licence: 'CC BY 4.0', page: 'https://commons.wikimedia.org/wiki/File:Pepperoni_Pizza_from_Fellini%E2%80%99s_Pizza.jpg' },
+  'chicken-quesadillas': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Quesadillas1.jpg/500px-Quesadillas1.jpg', by: 'Lillottama', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Quesadillas1.jpg' },
+  'loaded-nachos': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Nachos.2.jpg/500px-Nachos.2.jpg', by: 'Simranjeet Sidhu', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Nachos.2.jpg' },
+  'kimchi-fried-rice': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/Kimchi_fried_rice.jpg/500px-Kimchi_fried_rice.jpg', by: 'Sharon Ang', licence: 'CC0', page: 'https://commons.wikimedia.org/wiki/File:Kimchi_fried_rice.jpg' },
+  'butter-chickpeas': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8e/Chana_masala.jpg/500px-Chana_masala.jpg', by: 'Simon Law (sfllaw) from Montréal, QC, Canada', licence: 'CC BY-SA 2.0', page: 'https://commons.wikimedia.org/wiki/File:Chana_masala.jpg' },
+  'bbq-wings': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Boneless_chicken_wings_and_fries.jpg/500px-Boneless_chicken_wings_and_fries.jpg', by: 'Packer1028', licence: 'CC0', page: 'https://commons.wikimedia.org/wiki/File:Boneless_chicken_wings_and_fries.jpg' },
+  'shrimp-tacos': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Bayside_Fish_Tacos_%2812872596063%29.jpg/500px-Bayside_Fish_Tacos_%2812872596063%29.jpg', by: 'HarshLight from San Jose, CA, USA', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Bayside_Fish_Tacos_(12872596063).jpg' },
+  'katsu-curry': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/Katsu_curry_rice_in_plastic_container.jpg/500px-Katsu_curry_rice_in_plastic_container.jpg', by: 'Kyu3a', licence: 'CC BY-SA 4.0', page: 'https://commons.wikimedia.org/wiki/File:Katsu_curry_rice_in_plastic_container.jpg' },
+  'black-bean-burgers': { url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Vegetarian_black_bean_burger_with_homefries.jpg/500px-Vegetarian_black_bean_burger_with_homefries.jpg', by: 'Bing from Boston, United States', licence: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Vegetarian_black_bean_burger_with_homefries.jpg' },
+};
+
+const starterId = (externalId: string | null) => (externalId?.startsWith('starter:') ? externalId.slice('starter:'.length) : '');
+export const photoCredit = (externalId: string | null): Photo | undefined => PHOTOS[starterId(externalId)];
+/** A saved recipe's picture; built-in dinners planned before they had photos get theirs too. */
+export const pictureOf = (r: Pick<Recipe, 'image_url' | 'external_id'> | undefined): string | null =>
+  r ? (r.image_url ?? photoCredit(r.external_id)?.url ?? null) : null;
+
 export const STARTER_IDEAS: Idea[] = STARTERS.map((s) => ({
   key: `starter:${s.id}`,
   recipeId: null,
   externalId: `starter:${s.id}`,
   title: s.title,
-  image: null,
+  image: PHOTOS[s.id]?.url ?? null,
   sourceUrl: null,
   sourceName: null,
   servings: s.servings,

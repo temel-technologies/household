@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import type { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon, SymbolName, Text } from '@/components/ui';
@@ -8,11 +8,12 @@ import type { Food, Idea, Lot } from '@/lib/food/types';
 import { formatAmount } from '@/lib/food/plan';
 import { radius, space, usePalette } from '@/theme';
 
-/** A dinner's picture, or a plain tile for recipes that came without one. */
+/** A dinner's picture, or a plain tile when there isn't one or it won't load. */
 export function DinnerImage({ uri, height, width, rounded }: { uri: string | null; height: number; width?: number; rounded?: boolean }) {
   const p = usePalette();
+  const [failed, setFailed] = useState<string | null>(null);
   const box = { height, width: width ?? ('100%' as const), borderRadius: rounded ? radius.md : 0, backgroundColor: p.surfaceAlt };
-  if (uri) return <Image source={{ uri }} style={box} contentFit="cover" transition={150} accessibilityIgnoresInvertColors />;
+  if (uri && uri !== failed) return <Image source={{ uri }} style={box} contentFit="cover" transition={150} accessibilityIgnoresInvertColors onError={() => setFailed(uri)} />;
   return (
     <View style={[box, styles.center]}>
       <Icon name={{ ios: 'fork.knife', android: 'restaurant', web: 'restaurant' }} size={Math.min(32, height / 2.4)} color={p.textFaint} />
@@ -47,7 +48,10 @@ export function lotAmount(lot: Lot, foods: Map<string, Food>) {
   return food ? `${formatAmount(lot.amount, food)}${lot.opened_on ? ', opened' : ''}` : '';
 }
 
-export function Stepper({ label, value, onChange, step = 1, min = 1, max = 50, format }: { label: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; format?: (n: number) => string }) {
+type CounterProps = { label: string; value: number; onChange: (n: number) => void; step?: number; min?: number; max?: number; format?: (n: number) => string };
+
+/** A number with a minus and a plus. */
+export function Counter({ label, value, onChange, step = 1, min = 1, max = 50, format }: CounterProps) {
   const p = usePalette();
   const button = (name: SymbolName, a11y: string, next: number) => (
     <Pressable
@@ -61,15 +65,23 @@ export function Stepper({ label, value, onChange, step = 1, min = 1, max = 50, f
     </Pressable>
   );
   return (
-    <View style={styles.row}>
-      <Text variant="label" style={styles.flex}>
-        {label}
-      </Text>
+    <View style={styles.counter}>
       {button({ ios: 'minus', android: 'remove', web: 'remove' }, 'Less', value - step)}
-      <Text variant="label" style={styles.value}>
+      <Text variant="label" style={[styles.value, !format && styles.count]}>
         {format ? format(value) : String(value)}
       </Text>
       {button({ ios: 'plus', android: 'add', web: 'add' }, 'More', value + step)}
+    </View>
+  );
+}
+
+export function Stepper(props: CounterProps) {
+  return (
+    <View style={styles.row}>
+      <Text variant="label" style={styles.flex}>
+        {props.label}
+      </Text>
+      <Counter {...props} />
     </View>
   );
 }
@@ -139,6 +151,8 @@ const styles = StyleSheet.create({
   line: { paddingVertical: space.md, minHeight: 52 },
   struck: { textDecorationLine: 'line-through' },
   step: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  counter: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   value: { minWidth: 44, textAlign: 'center' },
+  count: { minWidth: 28 },
   tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
 });

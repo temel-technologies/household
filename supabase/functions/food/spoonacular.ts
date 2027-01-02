@@ -8,6 +8,7 @@ type ApiIngredient = {
 type ApiRecipe = {
   id: number; title: string; image?: string; sourceUrl?: string; sourceName?: string; creditsText?: string; servings?: number; readyInMinutes?: number;
   vegetarian?: boolean; nutrition?: { nutrients?: { name: string; amount: number }[] };
+  analyzedInstructions?: { steps?: { step?: string }[] }[];
   extendedIngredients?: ApiIngredient[]; usedIngredients?: ApiIngredient[]; missedIngredients?: ApiIngredient[]; unusedIngredients?: ApiIngredient[];
 };
 
@@ -57,6 +58,7 @@ export function toIdea(r: ApiRecipe) {
       text: i.original ?? i.name ?? '',
       aisle: i.aisle ?? null,
     })),
+    steps: (r.analyzedInstructions ?? []).flatMap((part) => part.steps ?? []).flatMap((s) => s.step?.trim() || []),
   };
 }
 

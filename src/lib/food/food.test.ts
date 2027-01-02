@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CATALOG_NAMES, lookup } from './catalog';
 import { foodFinder, matchIngredient, toBase } from './match';
-import { assignNights, cookChanges, formatAmount, leftoverPortions, planWeek, rankIdeas, scaleNeeds } from './plan';
+import { assignNights, cookChanges, formatAmount, leftoverPortions, listPacks, planWeek, rankIdeas, scaleNeeds } from './plan';
 import { reconcile } from './receipt';
 import { STARTER_IDEAS } from './starters';
 import type { Food, Lot, Need, ShoppingItem } from './types';
@@ -95,6 +95,24 @@ describe('portions and packs', () => {
   });
 });
 
+describe('changing the grocery list by hand', () => {
+  const beans = (list_adjust: number, list_adjust_until: string | null = '2027-01-08') => food('Black beans', { list_adjust, list_adjust_until });
+  it('keeps more, fewer or none when the list is rebuilt', () => {
+    expect(listPacks(2, 0, beans(1), MON)).toBe(3);
+    expect(listPacks(2, 0, beans(-1), MON)).toBe(1);
+    expect(listPacks(2, 0, beans(-2), MON)).toBe(0);
+  });
+  it('still buys what a dinner added later needs', () => expect(listPacks(3, 0, beans(-2), MON)).toBe(1));
+  it('stops once those dinners have passed, or everything is bought', () => {
+    expect(listPacks(2, 0, beans(-2), '2027-01-09')).toBe(2);
+    expect(listPacks(0, 0, beans(1), MON)).toBe(0);
+  });
+  it('counts what was typed in', () => {
+    expect(listPacks(2, 1, food('Black beans'), MON)).toBe(1);
+    expect(listPacks(2, 2, beans(1), MON)).toBe(0);
+  });
+});
+
 describe('eating', () => {
   it('cooks a recipe for 4 whole and keeps 2 lunches', () => {
     expect(scaleNeeds([need('Rice', 180)], 4, 2)[0].amount).toBe(180);
@@ -117,6 +135,12 @@ describe('reading ingredients', () => {
     const m = matchIngredient({ name, amount, unit, text: '' }, find);
     return [m.spec.name, m.amount];
   };
+  it('reads "servings" as a helping each, not a pack each', () => {
+    expect(spec('basmati rice', 4, 'servings')).toEqual(['Rice', 300]);
+    expect(spec('tortilla chips', 4, 'servings')).toEqual(['Tortilla chips', 300]);
+    expect(spec('cheddar', 4, 'servings')).toEqual(['Cheddar', 120]);
+    expect(spec('green onions', 4, 'servings')).toEqual(['Green onions', 4]);
+  });
   it('knows the same food by its other names', () => {
     expect(spec('large ripe tomatoes', 2, '')).toEqual(['Tomatoes', 2]);
     expect(spec('fresh cilantro, chopped', 10, 'g')).toEqual(['Cilantro', 10]);

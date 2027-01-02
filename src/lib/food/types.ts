@@ -23,7 +23,14 @@ export type FoodSpec = {
   each_amount: number | null;
 };
 
-export type Food = FoodSpec & { id: string; staple_out: boolean };
+export type Food = FoodSpec & {
+  id: string;
+  staple_out: boolean;
+  /** packs more (or fewer) than the dinners ask for, when the grocery list was changed by hand */
+  list_adjust?: number;
+  /** the last dinner that change was for; after that the list goes back to normal */
+  list_adjust_until?: ISODate | null;
+};
 
 export type Lot = {
   id: string;

@@ -1,12 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { DateField } from '@/components/date-field';
-import { DinnerImage, ideaFacts, listCard, Row, Stepper } from '@/components/food/parts';
+import { DinnerImage, Stepper } from '@/components/food/parts';
+import { Ingredients, Method, RecipeFacts } from '@/components/food/recipe';
 import { Banner, Button, Card, Empty, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
 import { relativeDay, startOfWeek } from '@/lib/dates';
-import { formatAmount, leftoverPortions } from '@/lib/food/plan';
+import { leftoverPortions } from '@/lib/food/plan';
+import { pictureOf } from '@/lib/food/starters';
 import { backTo } from '@/lib/navigation';
 import { useFood } from '@/providers/food';
 import { useHousehold } from '@/providers/household';
@@ -32,6 +34,7 @@ export default function MealPage() {
     );
 
   const idea = ideaFor(recipe.id);
+  const photo = pictureOf(recipe);
   const used = uses.get(meal.id);
   const link = idea?.sourceUrl ?? recipe.source_url;
   const planned = meal.status === 'planned';
@@ -40,17 +43,8 @@ export default function MealPage() {
   return (
     <Screen header={<PageHeader eyebrow={relativeDay(meal.meal_date, today)} title={recipe.title} back={back} />}>
       {error ? <Banner tone="error" title="That didn't work" body={error} action={<Button small kind="ghost" title="OK" onPress={clearError} />} /> : null}
-      {recipe.image_url ? <DinnerImage uri={recipe.image_url} height={220} rounded /> : null}
-      {idea || link ? (
-      <View style={styles.facts}>
-        {idea ? <Text color={p.textMuted}>{[ideaFacts(idea), `makes ${idea.servings}`].filter(Boolean).join(' · ')}</Text> : null}
-        {link ? (
-          <Text color={p.accent} accessibilityRole="link" onPress={() => Linking.openURL(link)}>
-            Recipe from {idea?.sourceName ?? recipe.source_name ?? 'the website'}
-          </Text>
-        ) : null}
-      </View>
-      ) : null}
+      {photo ? <DinnerImage uri={photo} height={220} rounded /> : null}
+      <RecipeFacts idea={idea} link={link} site={idea?.sourceName ?? recipe.source_name} externalId={recipe.external_id} />
 
       {planned ? (
         <Card>
@@ -86,38 +80,13 @@ export default function MealPage() {
 
       <Section title="Ingredients">
         {idea ? (
-          <Card style={listCard}>
-            {idea.needs.map((n, i) => {
-              const u = used?.find((x) => x.food.id === n.food_id);
-              return (
-                <Row
-                  key={`${n.food_id}${i}`}
-                  first={!i}
-                  title={n.text || 'Ingredient'}
-                  detail={!u ? undefined : u.bought > 0 ? `${u.have > 0 ? `${formatAmount(u.have, u.food)} in the pantry, ` : ''}${formatAmount(u.bought, u.food)} to buy` : 'In the pantry'}
-                />
-              );
-            })}
-          </Card>
+          <Ingredients needs={idea.needs} uses={used} />
         ) : (
           <Empty title="Ingredients can't be shown right now" body="This recipe's details are looked up each time, and the lookup didn't work. Try again later or open the recipe." />
         )}
       </Section>
 
-      {idea?.steps.length ? (
-        <Section title="Method">
-          <Card>
-            {idea.steps.map((s, i) => (
-              <View key={i} style={styles.step}>
-                <Text variant="label" color={p.accent}>
-                  {i + 1}
-                </Text>
-                <Text style={styles.flex}>{s}</Text>
-              </View>
-            ))}
-          </Card>
-        </Section>
-      ) : null}
+      {idea ? <Method steps={idea.steps} /> : null}
 
       {planned ? (
         <View style={styles.buttons}>
@@ -143,8 +112,5 @@ export default function MealPage() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  facts: { gap: 4 },
-  step: { flexDirection: 'row', gap: space.md },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
 });

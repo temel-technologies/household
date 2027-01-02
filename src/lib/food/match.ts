@@ -21,12 +21,17 @@ export function normalUnit(unit: string): string {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
+/** A normal helping of something measured in g or ml. */
+const portionOf = (food: FoodSpec) => (food.aisle === 'Meat & fish' ? 150 : food.aisle === 'Pasta, rice & grains' ? 75 : 30);
+
 /** `amount` `unit` of a food in the food's own unit, or null when there's no sensible answer. */
 export function toBase(amount: number, unit: string, food: FoodSpec, odd: Record<string, number> = {}): number | null {
   if (!Number.isFinite(amount) || amount <= 0) return null;
   const u = normalUnit(unit);
   if (TRACE.has(u)) return 0;
-  const piece = u === '' || ['each', 'piece', 'serving', 'small', 'medium', 'large', 'whole', 'fillet', 'unit'].includes(u);
+  // how recipe sites say "some" or "to taste": 4 servings of rice is a portion each, not 4 bags
+  if (u === 'serving') return food.unit === 'each' ? round(amount) : round(amount * portionOf(food));
+  const piece = u === '' || ['each', 'piece', 'small', 'medium', 'large', 'whole', 'fillet', 'unit'].includes(u);
   if (odd[u] !== undefined) return round(amount * odd[u]);
   if (piece && odd.each !== undefined && u !== 'whole') return round(amount * odd.each);
 

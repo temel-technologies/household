@@ -40,6 +40,8 @@ type PlanState = {
   plan: WeekPlan;
   cents: number;
   uses: (key: string) => FoodUse[];
+  /** one dinner in full, picked or not: what it would use and what it would add to the bill */
+  preview: (key: string) => { idea: ReadyIdea; uses: FoodUse[]; cents: number } | null;
 };
 
 const PlanContext = createContext<PlanState | null>(null);
@@ -193,6 +195,14 @@ export function FoodPlanProvider({ week, children }: PropsWithChildren<{ week?: 
     plan,
     cents: Math.max(0, plan.cents - baseCents),
     uses: (key) => plan.uses.get(key) ?? [],
+    preview: (key) => {
+      const idea = all.ideas.find((i) => i.key === key);
+      if (!idea) return null;
+      const others = dinners.filter((d) => d.key !== key);
+      const mine = dinners.find((d) => d.key === key) ?? { key, date: first, needs: scaleNeeds(idea.needs, idea.servings, eaters) };
+      const withIt = planWeek([...others, mine], lots, all.foods, today);
+      return { idea, uses: withIt.uses.get(key) ?? [], cents: Math.max(0, withIt.cents - planWeek(others, lots, all.foods, today).cents) };
+    },
   };
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>;
 }

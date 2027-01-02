@@ -49,8 +49,10 @@ export const readLink = (url: string, foods: Food[]) => call<ReadResult>({ actio
 type ApiIdea = {
   id: number; title: string; image: string | null; sourceUrl: string | null; sourceName: string | null; servings: number;
   minutes: number | null; calories: number | null; vegetarian: boolean; ingredients: RawIngredient[];
+  /** missing from versions of the function before recipes could be opened */
+  steps?: string[];
 };
-const toIdea = (i: ApiIdea): Idea => ({ ...i, key: `${SPOON}${i.id}`, externalId: `${SPOON}${i.id}`, recipeId: null, needs: null, steps: [] });
+const toIdea = (i: ApiIdea): Idea => ({ ...i, key: `${SPOON}${i.id}`, externalId: `${SPOON}${i.id}`, recipeId: null, needs: null, steps: i.steps ?? [] });
 
 /**
  * Spoonacular lets its recipe details be kept for an hour at most. They're kept on the device for

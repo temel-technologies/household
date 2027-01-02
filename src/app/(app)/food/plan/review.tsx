@@ -1,4 +1,4 @@
-import { Redirect } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -58,6 +58,8 @@ export default function ReviewPlan() {
                   </>
                 }
                 title={idea.title}
+                label={`Open ${idea.title}`}
+                onPress={() => router.push({ pathname: '/food/plan/recipe', params: { key: idea.key } })}
                 detail={lunches ? `${lunches} ${lunches === 1 ? 'portion' : 'portions'} left for lunches` : undefined}
                 trail={<Button small kind="ghost" title="Remove" onPress={() => toggle(idea.key)} />}
               />

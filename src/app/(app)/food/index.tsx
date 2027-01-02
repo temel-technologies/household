@@ -1,13 +1,14 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AddLine } from '@/components/food/add-line';
-import { Chevron, DatePill, DinnerImage, ideaFacts, listCard, lotAmount, lotName, Row, Tick } from '@/components/food/parts';
-import { Banner, Button, Card, Empty, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
+import { Chevron, Counter, DatePill, DinnerImage, ideaFacts, listCard, lotAmount, lotName, Row, Tick } from '@/components/food/parts';
+import { Banner, Button, Card, Empty, Icon, Loading, PageHeader, Screen, Section, Text } from '@/components/ui';
 import { addDays, formatDayMonth, relativeDay, startOfWeek, WEEKDAY_SHORT, weekday } from '@/lib/dates';
 import { formatMoney } from '@/lib/finance/analysis';
 import { goingBad } from '@/lib/food/plan';
+import { pictureOf } from '@/lib/food/starters';
 import type { Meal, ShoppingItem } from '@/lib/food/types';
 import { Cooked, packsLabel, useFood } from '@/providers/food';
 import { useHousehold } from '@/providers/household';
@@ -34,6 +35,13 @@ export default function FoodHome() {
   const tonight = week.find((m) => m.meal_date === today && m.status === 'planned') ?? week.find((m) => m.meal_date === today);
   const unmarked = active.filter((m) => m.status === 'planned' && m.meal_date < today).slice(-1)[0];
   const upcoming = week.some((m) => m.meal_date >= today && m.status === 'planned');
+  const taken = new Set(active.map((m) => m.meal_date));
+  const freeNight = (from: string, to: string) => {
+    for (let d = from; d <= to; d = addDays(d, 1)) if (!taken.has(d)) return true;
+    return false;
+  };
+  const canAddThisWeek = freeNight(today, addDays(monday, 6));
+  const canAddNextWeek = freeNight(nextMonday, addDays(nextMonday, 6));
   const shopping = items.some((i) => !i.bought_at);
 
   const markCooked = async (m: Meal) => {
@@ -86,15 +94,15 @@ export default function FoodHome() {
         </Card>
       ) : null}
 
-      <Section title="This week">
+      <Section title="This week" action={upcoming && canAddThisWeek ? <Button small kind="ghost" title="Add dinners" onPress={() => openPlanner(monday)} /> : undefined}>
         {tonight ? <Tonight meal={tonight} busy={busy === tonight.id} onCook={() => markCooked(tonight)} /> : null}
         {week.some((m) => m !== tonight) ? <MealRows meals={week.filter((m) => m !== tonight)} /> : null}
         {!week.length ? <Empty title="No dinners planned this week" /> : null}
-        {!upcoming ? <Button kind="secondary" title="Plan the rest of this week" onPress={() => openPlanner(monday)} /> : null}
+        {!upcoming && canAddThisWeek ? <Button kind="secondary" title="Plan the rest of this week" onPress={() => openPlanner(monday)} /> : null}
       </Section>
 
       {next.length ? (
-        <Section title="Next week" action={<Button small kind="ghost" title="Add dinners" onPress={() => openPlanner(nextMonday)} />}>
+        <Section title="Next week" action={canAddNextWeek ? <Button small kind="ghost" title="Add dinners" onPress={() => openPlanner(nextMonday)} /> : undefined}>
           <MealRows meals={next} />
         </Section>
       ) : (
@@ -134,10 +142,11 @@ function Tonight({ meal, busy, onCook }: { meal: Meal; busy: boolean; onCook: ()
   const recipe = recipeById.get(meal.recipe_id);
   const idea = ideaFor(meal.recipe_id);
   const facts = idea ? ideaFacts(idea) : '';
+  const photo = pictureOf(recipe);
   return (
     <Card style={styles.tonight}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${recipe?.title}`} onPress={() => openMeal(meal.id)}>
-        <DinnerImage uri={recipe?.image_url ?? null} height={recipe?.image_url ? 180 : 96} />
+        <DinnerImage uri={photo} height={photo ? 180 : 96} />
         <View style={styles.tonightText}>
           <Text variant="heading" color={p.accent}>
             Tonight
@@ -185,7 +194,7 @@ function MealRows({ meals }: { meals: Meal[] }) {
                 <Text variant="caption" color={p.textMuted} style={styles.day}>
                   {WEEKDAY_SHORT[weekday(m.meal_date)]}
                 </Text>
-                <DinnerImage uri={recipe?.image_url ?? null} height={40} width={40} rounded />
+                <DinnerImage uri={pictureOf(recipe)} height={40} width={40} rounded />
               </>
             }
             title={recipe?.title ?? 'Dinner'}
@@ -250,15 +259,17 @@ function GoingBad() {
 
 function GroceryList({ planned }: { planned: boolean }) {
   const p = usePalette();
-  const { items, foodById, buy, unbuy, addItem, removeItem } = useFood();
+  const { items, foodById, buy, unbuy, addItem, takenOff, putBack } = useFood();
+  const [editing, setEditing] = useState(false);
   const aisle = (i: ShoppingItem) => (i.food_id ? (foodById.get(i.food_id)?.aisle ?? 'Other') : 'Other');
-  const open = items.filter((i) => !i.bought_at).sort((a, b) => aisle(a).localeCompare(aisle(b)));
+  const nameOf = (i: ShoppingItem) => foodById.get(i.food_id ?? '')?.name ?? i.label ?? '';
+  const open = items.filter((i) => !i.bought_at).sort((a, b) => aisle(a).localeCompare(aisle(b)) || nameOf(a).localeCompare(nameOf(b)));
+  const edit = editing && (open.length > 0 || takenOff.length > 0);
   const bought = items.filter((i) => i.bought_at);
   const cents = open.reduce((t, i) => t + (foodById.get(i.food_id ?? '')?.price_cents ?? 0) * i.packs, 0);
 
   const row = (i: ShoppingItem, first: boolean) => {
     const food = i.food_id ? foodById.get(i.food_id) : undefined;
-    const name = food?.name ?? i.label ?? '';
     return (
       <Row
         key={i.id}
@@ -267,13 +278,11 @@ function GroceryList({ planned }: { planned: boolean }) {
         checked={!!i.bought_at}
         muted={!!i.bought_at}
         lead={<Tick on={!!i.bought_at} />}
-        title={name}
+        title={nameOf(i)}
         detail={[packsLabel(i, food), i.bought_at ? null : i.note].filter(Boolean).join(' · ')}
         onPress={() => (i.bought_at ? unbuy(i) : buy(i))}
         trail={
-          i.bought_at ? undefined : i.source === 'added' ? (
-            <Button small kind="ghost" title="Remove" onPress={() => removeItem(i.id)} />
-          ) : food?.price_cents ? (
+          !i.bought_at && food?.price_cents ? (
             <Text variant="caption" color={p.textMuted}>
               {formatMoney(food.price_cents * i.packs)}
             </Text>
@@ -284,30 +293,48 @@ function GroceryList({ planned }: { planned: boolean }) {
   };
 
   return (
-    <Section title="Grocery list" count={open.length || undefined}>
+    <Section
+      title="Grocery list"
+      count={open.length || undefined}
+      action={open.length || takenOff.length ? <Button small kind="ghost" title={edit ? 'Done' : 'Edit'} accessibilityLabel={edit ? 'Done editing the list' : 'Edit the list'} onPress={() => setEditing(!edit)} /> : undefined}>
       {open.length ? (
         <Card style={listCard}>
           {open.map((i, n) => (
-            <View key={i.id}>
+            // rebuilding the list gives dinner items new ids, so those go by their food
+            <View key={i.source === 'plan' ? i.food_id : i.id}>
               {!n || aisle(i) !== aisle(open[n - 1]) ? (
                 <Text variant="caption" color={p.textMuted} style={styles.aisle}>
                   {aisle(i)}
                 </Text>
               ) : null}
-              {row(i, !n || aisle(i) !== aisle(open[n - 1]))}
+              {edit ? <EditRow item={i} name={nameOf(i)} first={!n || aisle(i) !== aisle(open[n - 1])} /> : row(i, !n || aisle(i) !== aisle(open[n - 1]))}
             </View>
           ))}
         </Card>
       ) : (
         <Empty
-          title={bought.length ? 'Everything is bought' : planned ? 'You have everything you need' : 'Your list builds itself'}
+          title={bought.length ? 'Everything is bought' : takenOff.length ? 'Nothing left to buy' : planned ? 'You have everything you need' : 'Your list builds itself'}
           body={bought.length || planned ? undefined : 'Pick dinners for the week and what you need to buy shows up here.'}
         />
       )}
       {open.length ? (
         <Text variant="caption" color={p.textMuted}>
-          About {formatMoney(cents)}. Ticking something puts it in the pantry.
+          About {formatMoney(cents)}. {edit ? 'Changes here stay when your dinners change.' : 'Ticking something puts it in the pantry.'}
         </Text>
+      ) : null}
+      {edit && takenOff.length ? (
+        <Card style={listCard}>
+          {takenOff.map((f, n) => (
+            <Row
+              key={f.id}
+              first={!n}
+              muted
+              title={f.name}
+              detail="Taken off, but a dinner needs it"
+              trail={<Button small kind="ghost" title="Put back" accessibilityLabel={`Put back ${f.name}`} onPress={() => putBack(f)} />}
+            />
+          ))}
+        </Card>
       ) : null}
       {bought.length ? <Card style={listCard}>{bought.map((i, n) => row(i, !n))}</Card> : null}
       <AddLine placeholder="Add something else" onAdd={addItem} />
@@ -315,7 +342,52 @@ function GroceryList({ planned }: { planned: boolean }) {
   );
 }
 
+/** One grocery item while the list is being changed. */
+function EditRow({ item, name, first }: { item: ShoppingItem; name: string; first: boolean }) {
+  const p = usePalette();
+  const { foodById, setPacks, removeItem } = useFood();
+  const [draft, setDraft] = useState<number | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const food = item.food_id ? foodById.get(item.food_id) : undefined;
+  const packs = draft ?? item.packs;
+  // several quick taps are saved as one change; leaving the page doesn't lose it
+  const change = (n: number) => {
+    setDraft(n);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      await setPacks(item, n);
+      setDraft((d) => (d === n ? null : d));
+    }, 500);
+  };
+  const remove = async () => {
+    clearTimeout(timer.current);
+    setRemoving(true);
+    await removeItem(item);
+    setRemoving(false);
+  };
+  return (
+    <View style={removing && styles.removing}>
+      <Row
+        first={first}
+        title={name}
+        detail={[packsLabel({ ...item, packs }, food), item.note].filter(Boolean).join(' · ')}
+        trail={
+          <View style={styles.edit}>
+            {food ? <Counter label={name} value={packs} max={99} onChange={change} /> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${name}`} disabled={removing} hitSlop={10} onPress={remove}>
+              <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={18} color={p.textMuted} />
+            </Pressable>
+          </View>
+        }
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  edit: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  removing: { opacity: 0.4 },
   flex: { flex: 1, minWidth: 0 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   buttons: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },

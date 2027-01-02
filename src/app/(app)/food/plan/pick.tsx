@@ -110,13 +110,12 @@ function DinnerCard({ s }: { s: Suggestion<ReadyIdea> }) {
   const over = !pick && cents + s.cents > budget;
   const uses = s.usesUp.slice(0, 2).map((f) => f.name.toLowerCase()).join(' and ');
   return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: !!pick, disabled: full }}
-      accessibilityLabel={idea.title}
-      disabled={full}
-      onPress={() => toggle(idea.key)}
-      style={({ pressed }) => [styles.card, { backgroundColor: p.surface, borderColor: pick ? p.accent : p.border }, (pressed || full) && { opacity: 0.6 }]}>
+    <View style={[styles.card, { backgroundColor: p.surface, borderColor: pick ? p.accent : p.border }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${idea.title}`}
+        onPress={() => router.push({ pathname: '/food/plan/recipe', params: { key: idea.key } })}
+        style={({ pressed }) => [styles.flex, pressed && { opacity: 0.6 }]}>
       <DinnerImage uri={idea.image} height={110} />
       {pick ? (
         <View style={[styles.badge, { backgroundColor: p.accent }]}>
@@ -147,7 +146,19 @@ function DinnerCard({ s }: { s: Suggestion<ReadyIdea> }) {
           </Text>
         ) : null}
       </View>
-    </Pressable>
+      </Pressable>
+      <View style={styles.cardButton}>
+        <Button
+          small
+          kind={pick ? 'primary' : 'secondary'}
+          disabled={full}
+          accessibilityLabel={`${pick ? 'Remove' : 'Add'} ${idea.title}`}
+          title={pick ? 'Added' : 'Add'}
+          icon={pick ? { ios: 'checkmark', android: 'check', web: 'check' } : undefined}
+          onPress={() => toggle(idea.key)}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -159,6 +170,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.md },
   card: { width: '48.5%', borderRadius: radius.lg, borderWidth: 2, overflow: 'hidden' },
   cardText: { padding: space.md, gap: 3 },
+  cardButton: { paddingHorizontal: space.md, paddingBottom: space.md },
   badge: { position: 'absolute', top: space.sm, right: space.sm, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
   bar: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md, paddingHorizontal: space.lg, alignItems: 'center' },
   barInner: { flexDirection: 'row', alignItems: 'center', gap: space.md, width: '100%', maxWidth: MAX_WIDTH - space.lg * 2 },

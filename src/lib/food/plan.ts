@@ -144,6 +144,16 @@ export function planWeek(dinners: PlannedDinner[], lots: Lot[], foods: Map<strin
   return { uses, buy, cents: buy.reduce((t, b) => t + (b.cents ?? 0), 0), unpriced: buy.filter((b) => b.cents === null).length };
 }
 
+/** Packs added to or taken off the grocery list by hand, while the dinners it was for are still ahead. */
+export const handAdjust = (food: Pick<Food, 'list_adjust' | 'list_adjust_until'>, today: ISODate) =>
+  food.list_adjust && food.list_adjust_until && food.list_adjust_until >= today ? food.list_adjust : 0;
+
+/** Packs to put on the list for the dinners: what they need, less what was typed in, plus any change made by hand. */
+export function listPacks(needed: number, typed: number, food: Food, today: ISODate): number {
+  const short = needed - typed;
+  return short <= 0 ? 0 : Math.min(999, Math.max(0, short + handAdjust(food, today)));
+}
+
 /** What cooking one dinner does to the pantry right now. Whatever isn't in the pantry is simply not counted. */
 export function cookChanges(needs: Need[], lots: Lot[], foods: Map<string, Food>, date: ISODate): { take: Take[]; add: NewLot[]; short: { food: Food; amount: number }[] } {
   const stock = toStock(lots, foods);

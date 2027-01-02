@@ -9,7 +9,7 @@ import { isNewFood, matchIdeas, ReadyIdea, recipeIdea, SPOON, specOf } from '@/l
 import { foodFinder, toBase } from '@/lib/food/match';
 import { preparePhoto } from '@/lib/food/photo';
 import {
-  cookChanges, FoodUse, formatAmount, formatPacks, LEFTOVER_DAYS, leftoverPortions, PlannedDinner, planWeek, scaleNeeds, sealedUseBy,
+  cookChanges, FoodUse, formatAmount, formatPacks, handAdjust, LEFTOVER_DAYS, leftoverPortions, listPacks, PlannedDinner, planWeek, scaleNeeds, sealedUseBy,
 } from '@/lib/food/plan';
 import { PutAway, reconcile } from '@/lib/food/receipt';
 import type { Food, FoodSpec, Idea, Lot, Meal, Need, NewLot, Recipe, ShoppingItem } from '@/lib/food/types';
@@ -60,7 +60,12 @@ type FoodState = Snapshot & {
   buy: (item: ShoppingItem) => Promise<boolean>;
   unbuy: (item: ShoppingItem) => Promise<boolean>;
   addItem: (text: string) => Promise<boolean>;
-  removeItem: (id: string) => Promise<boolean>;
+  removeItem: (item: ShoppingItem) => Promise<boolean>;
+  /** change how many packs to buy; 0 takes it off the list */
+  setPacks: (item: ShoppingItem, packs: number) => Promise<boolean>;
+  /** things the dinners need that were taken off the list by hand */
+  takenOff: Food[];
+  putBack: (food: Food) => Promise<boolean>;
   addToPantry: (text: string) => Promise<boolean>;
   openPack: (lot: Lot) => Promise<boolean>;
   updateLot: (id: string, patch: Partial<Pick<Lot, 'amount' | 'use_by'>>) => Promise<boolean>;
@@ -118,6 +123,8 @@ export function FoodProvider({ children }: PropsWithChildren) {
   /** Spoonacular details for planned dinners, by external id */
   const [live, setLive] = useState<Record<string, Idea>>({});
   const scanRun = useRef(0);
+  /** list changes run one at a time, so an older one can't land on top of a newer one */
+  const listQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const fetchAll = useCallback(async (): Promise<Snapshot> => {
     if (!hid) return EMPTY;
@@ -208,15 +215,23 @@ export function FoodProvider({ children }: PropsWithChildren) {
     return { byRecipe: new Map(m.ideas.map((i) => [i.recipeId!, i])), foods: m.foods };
   }, [snap.recipes, snap.foods, foodById, live]);
 
-  const uses = useMemo(() => {
+  const { uses, buyUntil } = useMemo(() => {
     const dinners = snap.meals
       .filter((m) => m.status === 'planned' && m.meal_date >= today)
       .flatMap((m): PlannedDinner[] => {
         const idea = ready.byRecipe.get(m.recipe_id);
         return idea ? [{ key: m.id, date: m.meal_date, needs: scaleNeeds(idea.needs, idea.servings, m.eaters) }] : [];
       });
-    return planWeek(dinners, snap.lots, ready.foods, today).uses;
+    const plan = planWeek(dinners, snap.lots, ready.foods, today);
+    const dateOf = new Map(dinners.map((d) => [d.key, d.date]));
+    // the last dinner each thing to buy is for
+    return { uses: plan.uses, buyUntil: new Map(plan.buy.map((b) => [b.food.id, b.forKeys.map((k) => dateOf.get(k)!).reduce(maxDate)])) };
   }, [snap.meals, snap.lots, ready, today]);
+
+  const takenOff = useMemo(() => {
+    const listed = new Set(snap.items.filter((i) => !i.bought_at).map((i) => i.food_id));
+    return snap.foods.filter((f) => handAdjust(f, today) < 0 && buyUntil.has(f.id) && !listed.has(f.id));
+  }, [snap.items, snap.foods, buyUntil, today]);
 
   const value = useMemo<FoodState>(() => {
     const need = () => {
@@ -271,9 +286,10 @@ export function FoodProvider({ children }: PropsWithChildren) {
       for (const i of s.items) if (i.food_id && i.source === 'added' && !i.bought_at) typed.set(i.food_id, (typed.get(i.food_id) ?? 0) + i.packs);
       const titles = new Map(dinners.map((d) => [d.key, d.title]));
       return plan.buy.flatMap((b) => {
-        const packs = b.packs - (typed.get(b.food.id) ?? 0);
+        const packs = listPacks(b.packs, typed.get(b.food.id) ?? 0, b.food, today);
         if (packs <= 0) return [];
-        const spare = b.spare > 0 && !b.food.staple ? `, ${formatAmount(b.spare, b.food)} spare` : '';
+        const over = b.spare + handAdjust(b.food, today) * b.food.pack_size;
+        const spare = over > 0 && !b.food.staple ? `, ${formatAmount(over, b.food)} spare` : '';
         return [{ food_id: b.food.id, packs, note: `For ${b.forKeys.map((k) => titles.get(k)).join(' and ')}${spare}`.slice(0, 300) }];
       });
     };
@@ -305,8 +321,40 @@ export function FoodProvider({ children }: PropsWithChildren) {
       const up = await upcoming(s);
       if (!up) return; // keep the list as it is until the details can be looked up again
       await savePlan(today, today, null, listFor(up.dinners, s, up.foods));
+      // a change made by hand ends once nothing more has to be bought for those dinners
+      const wanted = new Set(planWeek(up.dinners.map((d) => ({ key: d.key, date: d.date, needs: scaleNeeds(d.needs, d.servings, d.eaters) })), s.lots, up.foods, today).buy.map((b) => b.food.id));
+      const ended = s.foods.filter((f) => f.list_adjust && (!wanted.has(f.id) || !handAdjust(f, today))).map((f) => f.id);
+      if (ended.length) must(await supabase.from('foods').update({ list_adjust: 0, list_adjust_until: null }).in('id', ended));
       await refresh();
     };
+
+    /** Change the packs for something the dinners need, so it stays changed when the list is rebuilt. */
+    const setPlanPacks = async (foodId: string, packs: number) => {
+      const s = await fetchAll();
+      const food = s.foods.find((f) => f.id === foodId);
+      const row = s.items.find((i) => i.food_id === foodId && i.source === 'plan' && !i.bought_at);
+      if (!food || !row) return; // bought or no longer needed in the meantime
+      const needed = row.packs - handAdjust(food, today);
+      await update('foods', foodId, { list_adjust: packs - needed, list_adjust_until: buyUntil.get(foodId) ?? addDays(startOfWeek(today), 13) });
+      // also change the row itself, for when the dinners can't be looked up and the list isn't rebuilt
+      if (packs) await update('shopping_items', row.id, { packs });
+      else must(await supabase.from('shopping_items').delete().eq('id', row.id));
+    };
+
+    const queued = (fn: () => Promise<void>): Promise<boolean> => {
+      const run = listQueue.current.then(() => act(fn));
+      listQueue.current = run;
+      return run;
+    };
+
+    const changePacks = (item: ShoppingItem, wanted: number) =>
+      queued(async () => {
+        const packs = clampInt(wanted, 0, 999);
+        if (item.source === 'plan' && item.food_id) await setPlanPacks(item.food_id, packs);
+        else if (packs) await update('shopping_items', item.id, { packs });
+        else must(await supabase.from('shopping_items').delete().eq('id', item.id));
+        await rebuild();
+      });
 
     const rpc = async (fn: string, args: Record<string, unknown>) => must(await supabase.rpc(fn, args));
     const update = async (table: string, id: string, patch: Record<string, unknown>) => must(await supabase.from(table).update(patch).eq('id', id));
@@ -586,9 +634,12 @@ export function FoodProvider({ children }: PropsWithChildren) {
           await rebuild();
         }),
 
-      removeItem: (id) =>
-        act(async () => {
-          must(await supabase.from('shopping_items').delete().eq('id', id));
+      removeItem: (item) => changePacks(item, 0),
+      setPacks: changePacks,
+      takenOff,
+      putBack: (food) =>
+        queued(async () => {
+          await update('foods', food.id, { list_adjust: 0, list_adjust_until: null });
           await rebuild();
         }),
 
@@ -685,7 +736,7 @@ export function FoodProvider({ children }: PropsWithChildren) {
           await rebuild();
         }),
     };
-  }, [snap, loading, error, foodById, recipeById, ready, uses, hid, members, today, scan, fetchAll, refresh, loadPlanned]);
+  }, [snap, loading, error, foodById, recipeById, ready, uses, buyUntil, takenOff, hid, members, today, scan, fetchAll, refresh, loadPlanned]);
 
   return <FoodContext.Provider value={value}>{children}</FoodContext.Provider>;
 }

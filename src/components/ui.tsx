@@ -215,6 +215,7 @@ export function Button({
   loading,
   small,
   style,
+  accessibilityLabel,
 }: {
   title: string;
   onPress?: () => void;
@@ -224,12 +225,15 @@ export function Button({
   loading?: boolean;
   small?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** when the title alone doesn't say which thing it acts on */
+  accessibilityLabel?: string;
 }) {
   const p = usePalette();
   const colors = buttonColors(p, kind);
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [
